@@ -1,176 +1,364 @@
-# Agentic Workbench
+<div align="center">
 
-> Catálogo canônico de skills e protocolos de engenharia de software para coding agents locais (**Google Antigravity**, **OpenAI Codex**, **OpenCode** e **Claude Code**).
+**English** · [简体中文](docs/readme/README_zh.md) · [繁體中文](docs/readme/README_zh-TW.md) · [日本語](docs/readme/README_ja.md) · [한국어](docs/readme/README_ko.md) · [Türkçe](docs/readme/README_tr.md) · [Русский](docs/readme/README_ru.md) · [Tiếng Việt](docs/readme/README_vi.md) · [ไทย](docs/readme/README_th.md) · [Deutsch](docs/readme/README_de.md) · [Español](docs/readme/README_es.md) · [Français](docs/readme/README_fr.md) · [Українська](docs/readme/README_uk.md) · [Polski](docs/readme/README_pl.md) · [Português (Brasil)](docs/readme/README_pt-BR.md) · [العربية](docs/readme/README_ar.md) · [فارسی](docs/readme/README_fa.md) · [Bahasa Indonesia](docs/readme/README_id.md) · [Italiano](docs/readme/README_it.md)
+· [Ελληνικά](docs/readme/README_el.md) · [മലയാളം](docs/readme/README_ml.md) · [Roman Urdu](docs/readme/README_ur-Latn.md) · [Română](docs/readme/README_ro.md) · [Български](docs/readme/README_bg.md)
 
-O Workbench oferece skills independentes para planejar a mudança, construir com testes e julgar a evidência de entrega.
+# REA: Reverse Engineer Anything
+
+### One MCP for reverse engineering across binaries, applications, and runtime behavior.
+
+**See a feature you like. Understand how it works, down to the binary level.**
+
+[![GitHub stars](https://img.shields.io/github/stars/morluto/rea?style=flat-square&logo=github)](https://github.com/morluto/rea/stargazers)
+[![Monthly npm downloads](https://img.shields.io/npm/dm/rea-agents?style=flat-square&label=npm%20downloads)](https://www.npmjs.com/package/rea-agents)
+[![MIT license](https://img.shields.io/badge/license-MIT-f4c430?style=flat-square)](LICENSE)
+[![Join the REA Discord](https://img.shields.io/badge/Discord-5865F2?style=flat-square&logo=discord&logoColor=white)](https://discord.gg/GkcryMnJDM)
+[![Follow REA on X](https://img.shields.io/badge/X-000000?style=flat-square&logo=x&logoColor=white)](https://x.com/reatools)
+[![Supported platforms: macOS, Windows, and Linux](https://img.shields.io/badge/macOS%20%7C%20Windows%20%7C%20Linux-4493F8?style=flat-square)](docs/getting-started/installation.md)
+[![skills.sh](https://skills.sh/b/morluto/rea?style=flat-square)](https://skills.sh/morluto/rea/reverse-engineer-anything)
+
+**[Website](https://rea.tools/) · [Guides](https://rea.tools/guides/) · [Showcases](https://rea.tools/showcase/)**
+
+<a href="https://discord.com/invite/GkcryMnJDM"><img alt="Join the REA community on Discord" src="https://img.shields.io/badge/Join%20us%20on%20Discord-5865F2?style=for-the-badge&logo=discord&logoColor=white" height="40"></a>
+
+[Quick start](#quick-start) · [Showcases](#showcases) · [How REA works](#how-rea-works) · [What you can analyze](#what-you-can-analyze) · [Build RL environments](#build-rl-environments) · [FAQ](#faq) · [Documentation](#documentation)
+
+<code>npx rea-agents setup</code>
+
+</div>
+
+> [!IMPORTANT]
+> Get REA from [morluto/rea](https://github.com/morluto/rea),
+> [rea.tools](https://rea.tools/), or the [rea-agents npm package](https://www.npmjs.com/package/rea-agents).
+> Follow the installation and release links from these official sources. A similar
+> repository name or copied README does not establish that a download is official.
+
+<div align="center">
+
+<br />
+
+<img src="docs/assets/rea-hopper-analysis.png" alt="REA launching its analysis bridge inside Hopper while inspecting a native binary" width="1200" />
+
+<br /><br />
+
+<table aria-label="REA community">
+<tr>
+<td align="center" width="360">
+  <a href="https://discord.gg/GkcryMnJDM">
+    <img src="docs/assets/discord.svg" height="42" alt="Discord" /><br />
+    <strong>Join the Reverse Engineering Community</strong>
+  </a><br />
+  <sub>Discord · Q&amp;A · Show and Tell</sub>
+</td>
+</tr>
+</table>
+
+<br />
+
+</div>
 
 ---
 
-## Sumário Rápido
+See a feature in an app that you want in your own product? Ask your agent to investigate it with REA. It can inspect the app without its source code, explain how the feature works, show the evidence, and build a version for your project.
 
-1. [Início Rápido (Quickstart)](#1-início-rápido-quickstart)
-2. [Fluxos de Trabalho Recomendados](#2-fluxos-de-trabalho-recomendados)
-3. [Catálogo Canônico de Skills](#3-catálogo-canônico-de-skills)
-4. [Plugins e Ferramentas Complementares](#4-plugins-e-ferramentas-complementares)
-5. [Sincronização entre Coding Agents](#5-sincronização-entre-coding-agents)
-6. [Estrutura do Repositório e Documentação](#6-estrutura-do-repositório-e-documentação)
+REA connects your agent to tools for inspecting native binaries, JavaScript and Electron apps, .NET assemblies, and websites. You can also use the same tools from your terminal. Analysis runs locally, and results include the evidence and limitations behind each conclusion.
 
----
+Setup registers REA with your agent and installs matching workflow instructions. Native analysis can use an existing Hopper, Ghidra, IDA or Kuna installation; setup can optionally install Hopper with approval. Static JavaScript analysis needs no native analysis engine.
 
-## 1. Início Rápido (Quickstart)
+## Quick start
 
-### Passo 1: Clone o repositório
+**[Get started at rea.tools](https://rea.tools/get-started/)** for step-by-step
+instructions by operating system, agent, and analysis provider.
+
+### Connect your agent (MCP)
+
+With [Node.js and npm](docs/reference/supported-targets.md) installed, run this from a trusted
+directory outside the project you plan to analyze.
+
 ```bash
-git clone https://github.com/seu-usuario/agentic-workbench.git
-cd agentic-workbench
+npx rea-agents setup
 ```
 
-### Passo 2: Sincronize as skills para seus agentes instalados
-A distribuição para os diretórios locais dos agentes é intencional e controlada via `scripts/sync_skills.py`:
+Choose your agent, review and approve the setup plan, then restart your agent.
+Setup backs up existing configuration and adds REA's MCP connection and
+investigation skill. See the
+[installation guide](docs/getting-started/installation.md) for supported clients,
+plugins, manual registration, and troubleshooting.
 
-```bash
-# Simulação segura (não altera arquivos)
-python scripts/sync_skills.py --dry-run
-
-# Sincronizar todas as skills para todos os 4 agentes locais
-python scripts/sync_skills.py
-
-# Ou sincronizar apenas para o seu agente em uso:
-python scripts/sync_skills.py --target antigravity   # ~/.gemini/config/skills
-python scripts/sync_skills.py --target codex         # ~/.codex/skills
-python scripts/sync_skills.py --target claude        # ~/.claude/skills
-python scripts/sync_skills.py --target opencode      # ~/.config/opencode/skills
-```
-
-### Passo 3: Use as skills diretamente nos agentes
-Uma vez sincronizadas, invoque as skills em qualquer projeto pelo nome ou objetivo no chat do seu agente.
-
----
-
-## 2. Fluxos de Trabalho Recomendados
-
-### Construção e validação
-
-`new-scope` registra a especificação em `context.sqlite` e gera o resumo `SCOPE.md`. Sua projeção versionada é publicada para execução como `tasks.json`. `qa-scope plan` registra obrigações de evidência em `qa.json` e também pode usar um escopo independente quando não há banco do New Scope. Reconcilie as obrigações e as revisões antes da execução.
-
-`execute-scope` executa as tarefas na working tree, começa pelos testes unitários em RED e só então implementa em GREEN. Também executa as verificações planejadas para produzir evidências. Quando houver contrato de QA, `qa-scope check` julga a evidência vinculada ao candidato e registra o veredito.
-
-### Pesquisa Aprofundada e Meta-Engenharia
-*Para investigar tópicos complexos ou criar/auditar novas skills.*
+Try asking your agent:
 
 ```text
-[researcher]     ──► decompõe tópicos em shards macro/micro e consolida em docs/research/
-[skill-creator]  ──► cria, audita e otimiza skills com economia de tokens e prompt caching
+Understand how search works in the Notes app, show me the evidence, and build a
+similar feature for my project.
 ```
 
----
+Replace Notes with your target app and the feature you want to understand.
 
-## 3. Catálogo Canônico de Skills
+### Use REA from the terminal (CLI)
 
-Todas as skills ficam isoladas em `skills/<nome>/` e contêm sua especificação canônica em `SKILL.md`.
-
-### 🛠️ Engenharia Core & TDD
-| Skill | Papel |
-|---|---|
-| [`the-grumpy-tech-lead`](skills/the-grumpy-tech-lead/SKILL.md) | Revisor socrático; audita vazamentos de recursos, queries N+1, contratos e integridade de design. |
-| [`project-memory`](skills/project-memory/SKILL.md) | Mantém a memória documental em `docs/` (`.digest.md`, `.graph.json`, ADRs). |
-| [`new-scope`](skills/new-scope/SKILL.md) | Planeja a alteração em SQLite, gera o resumo e projeta tarefas para o Execute Scope. |
-| [`qa-scope`](skills/qa-scope/SKILL.md) | Define as obrigações de evidência em `plan` e avalia o candidato em `check`. |
-| [`journey-verifier`](skills/journey-verifier/SKILL.md) | Gera um repositório E2E separado, executa a jornada contra o alvo real e registra efeitos observados por canais independentes. |
-| [`execute-scope`](skills/execute-scope/SKILL.md) | Implementa mudanças, cria verificações e executa procedimentos existentes, incluindo E2E. |
-
-### 💡 Produto, Design & Pesquisa
-| Skill | Papel |
-|---|---|
-| [`brainstorming`](skills/brainstorming/SKILL.md) | Exploração conceitual, restrições e alternativas antes da escrita de código. |
-| [`experiment-design`](skills/experiment-design/SKILL.md) | Desenha experimentos para apoiar decisões e interpreta as evidências de comparações. |
-| [`pbb-design`](skills/pbb-design/SKILL.md) | Product Backlog Building; alinhamento de problemas, expectativas, personas e PBIs. |
-| [`read-ui-prototype`](skills/read-ui-prototype/SKILL.md) | Extrai especificações semânticas e acessíveis a partir de protótipos de tela e imagens. |
-| [`researcher`](skills/researcher/SKILL.md) | Orquestração de pesquisa profunda em árvore macro-to-micro com síntese em `docs/research/`. |
-| [`prompt-generator`](skills/prompt-generator/SKILL.md) | Geração estruturada de meta-prompts, personas e instruções de sistema para LLMs. |
-| [`skill-creator`](skills/skill-creator/SKILL.md) | Criação, auditoria e otimização de novas skills com padrões rigorosos de token economy. |
-
-### 🧭 Navegação, Mentoria & Delegação CLI
-| Skill | Papel |
-|---|---|
-| [`codebase-memory`](skills/codebase-memory/SKILL.md) | Exploração estrutural do código via Knowledge Graph (AST) com o servidor MCP. |
-| [`project-mapper`](skills/project-mapper/SKILL.md) | Agentes investigam o repositório e publicam descobertas em JSON livre, com relações e evidências por trecho. A consulta em SQLite permite localizar uma descoberta, abri-la e seguir suas ligações. |
-| [`contextual-mentorship`](skills/contextual-mentorship/SKILL.md) | Sessões de mentoria técnica guiada, reflexão e aprendizado colaborativo. |
-| [`outcome-delegation`](skills/outcome-delegation/SKILL.md) | Briefs verificáveis para delegação e avaliação de resultados contra o contrato original. |
-| [`ask-antigravity`](skills/ask-antigravity/SKILL.md) | Delega tarefas e revisões para a CLI local do Google Antigravity (`agy`). |
-| [`ask-codex`](skills/ask-codex/SKILL.md) | Delega tarefas e revisões isoladas para a CLI local do OpenAI Codex. |
-| [`ask-opencode`](skills/ask-opencode/SKILL.md) | Delega tarefas e pareceres técnicos para a CLI local do OpenCode. |
-| [`ask-claude`](skills/ask-claude/SKILL.md) | Delega tarefas, consultas e revisões para a CLI local do Anthropic Claude. |
-
----
-
-## 4. Plugins e Ferramentas Complementares
-
-| Ferramenta / Plugin | Benefício Principal |
-|---|---|
-| **Caveman** | Elimina cerimônia e conversa fiada; foca em respostas técnicas diretas e economiza tokens de saída. |
-| **Ponytail** | Filosofia *Lazy Senior Dev*: resolve problemas com a menor alteração segura possível (YAGNI estrito). |
-| **Codebase Memory MCP** | Grafo AST para consultas estruturais (`search_graph`, `trace_path`), dispensando buscas cegas via grep. |
-| **Open Graph MCP** | Governança de concorrência e mudanças com changesets e locks transacionais entre agentes. |
-| **RTK (Rust Token Killer)** | Comprime saídas ruidosas de terminal (`git diff`, builds, logs) antes de consumirem a janela de contexto. |
-
----
-
-## 5. Sincronização entre Coding Agents
-
-O script [`scripts/sync_skills.py`](scripts/sync_skills.py) gerencia a distribuição das skills:
+Inspect an extracted JavaScript/Electron app directory or ASAR:
 
 ```bash
-# Sincronizar apenas uma skill específica
-python scripts/sync_skills.py --skill new-scope
-
-# Sincronizar uma skill para um único agente
-python scripts/sync_skills.py --skill execute-scope --target codex
-
-# Limpeza e higienização de arquivos residuais
-python scripts/sync_skills.py --dry-run
+npx -y rea-agents@latest analyze-javascript-application /absolute/path/to/app --json
 ```
 
-- **Espelhamento Limpo:** Remove arquivos órfãos nos diretórios de destino via `shutil.rmtree` + `shutil.copytree`.
-- **Purga de Skills Obsoletas:** Remove automaticamente pastas antigas descontinuadas.
-- **Nomes renomeados:** Após inspecionar `python scripts/sync_skills.py --dry-run --prune-renamed`, use `--prune-renamed` para remover as instalações antigas de `blueprint`, `quality-gate` e `forge` correspondentes às skills sincronizadas. Sem essa opção elas são preservadas e sinalizadas.
+The result includes modules, imports, Electron boundaries and their evidence.
+Replace the path with your target, such as `"D:/apps/example"` on Windows.
 
----
+To install the `rea` command for regular use:
 
-## 6. Estrutura do Repositório e Documentação
-
-```text
-agentic-workbench/
-├── docs/                           # Documentação e memória do repositório
-│   ├── .digest.md                  # Orientação de leitura rápida para IAs (< 60 linhas)
-│   ├── .graph.json                 # Grafo de relacionamentos entre documentos
-│   ├── README.md                   # Índice geral navegável da documentação
-│   └── adr/
-│       ├── ARCHITECTURE.md         # Arquitetura modular e regras de dependência
-│       ├── TESTS.md                # Protocolo de testes e validações
-├── scripts/
-│   ├── cleanup.ps1 / cleanup.sh    # Scripts de higienização do workspace
-│   └── sync_skills.py              # Sincronizador canônico para os 4 coding agents
-├── skills/                         # Catálogo de skills autocontidas
-├── AGENTS.md                       # Regras operacionais para Antigravity, Codex e OpenCode
-├── CLAUDE.md                       # Regras operacionais específicas para Claude Code
-└── README.md                       # Este documento
+```bash
+npm install --global rea-agents
+rea --help
 ```
 
-### Comandos de Validação da Documentação
-```powershell
-# Regenerar o grafo de documentos
-python skills/project-memory/scripts/generate_docs_graph.py docs
+For native analysis, configure a provider first. The
+[CLI and Evidence guide](docs/getting-started/cli.md) covers provider selection,
+native commands, snapshots, and scripting. For Linux prerequisites, see the
+[installation guide](docs/getting-started/installation.md#linux-owned-process-prerequisite).
 
-# Validar conformidade de ontologia e links
-python skills/project-memory/scripts/validate_ontology.py docs
+### Update REA
+
+For a global npm or Bun installation, run the updater and follow its setup
+instructions.
+
+```bash
+rea update
 ```
 
-### Execute Scope em modo direto ou planejado
+If you use `npx`, refresh your agent setup with:
 
-- **Direto.** A Execute Scope pode implementar uma mudança, criar uma verificação ou executar um cenário existente. Após a inspeção somente leitura, apresenta na sessão a ação, o alvo, as pré-condições, os efeitos previstos e a verificação antes da primeira escrita ou de uma execução com efeitos. RED → GREEN se aplica a mudanças de comportamento do produto. Esse modo dispensa os três contratos.
-- **Planejado.** Indique o plano ou o `change_id`. Em `docs/specs/<change_id>/`, `context.sqlite` guarda a especificação, `SCOPE.md` é seu resumo, `tasks.json` guarda a projeção, os estados e as evidências, e `qa.json` guarda as obrigações e os vereditos. Quando houver QA formal, use `qa-scope plan`, reconcilie as tarefas com `new-scope`, publique a projeção com `execute-scope` e avalie com `qa-scope check`. Contratos inválidos devem ser reconciliados antes da execução.
+```bash
+npx rea-agents@latest setup
+```
 
-Para E2E, a Execute Scope segue o runbook e reutiliza o runner do projeto. Confere o ambiente e a versão servida, executa o cenário e registra as observações ou os bloqueios. No modo planejado, associa cada `evidence_check` de `tasks.json` às obrigações de `qa.json.contract` e registra a evidência por obrigação e candidato, incluindo falhas observadas. Uma suíte verde com observações faltantes deixa uma lacuna. O veredito cabe a `qa-scope check`. Todas as skills consultam o grafo do Project Mapper quando disponível para tarefas de projeto e usam `docs/` quando o mapa não estiver disponível ou estiver incompleto.
+Review the setup changes and restart your agent. See
+[update and uninstall instructions](docs/getting-started/installation.md#diagnose-update-and-remove)
+for package runner options and troubleshooting.
 
-Os scripts `contract.py` acompanham as skills e validam as gravações. A revisão de QA identifica o conteúdo de `qa.json.contract`. Registrar um veredito preserva essa revisão.
+## Showcases
+
+<a href="https://rea.tools/showcase/">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/rea-showcases-dark.svg" />
+    <img alt="Illustrations of the DX-Ball sound-pan, Notion clipboard-bridge, and TH04 bullet-ring showcases" src="docs/assets/rea-showcases.svg" />
+  </picture>
+</a>
+
+<table>
+<tbody>
+<tr>
+<td>
+<h3>DX-Ball: reconstruct a sound-pan calculation</h3>
+<p>Recover a position-to-pan helper from x86 instructions and verify the C reconstruction against 3,205 original-x86 cases and all 63 compiled function bytes.</p>
+<a href="https://rea.tools/showcase/dx-ball/">Read the case study</a> ·
+<a href="https://github.com/N0zoM1z0/dx-ball">Reconstruction repository</a>
+</td>
+</tr>
+<tr>
+<td>
+<h3>Notion: trace the Electron clipboard bridge</h3>
+<p>Follow the renderer’s clipboard API through preload and IPC into the main process to see how Notion handles rich clipboard data.</p>
+<a href="https://rea.tools/showcase/notion/">Read the case study</a>
+</td>
+</tr>
+<tr>
+<td>
+<h3>TH04: recover a DOS bullet-ring calculation</h3>
+<p>Recover fixed and aimed angle calculations from the PC-98 game’s 16-bit instructions and compare the reconstructed C++ with historical compiler output.</p>
+<a href="https://rea.tools/showcase/th04/">Read the case study</a> ·
+<a href="https://github.com/N0zoM1z0/th04">Reconstruction repository</a>
+</td>
+</tr>
+</tbody>
+</table>
+
+If you've used REA on something interesting, we'd love to see it. Share your
+case in an [issue](https://github.com/morluto/rea/issues) or a
+[pull request](https://github.com/morluto/rea/pulls), including the target,
+your question, how REA helped, and what you found.
+
+## How REA works
+
+Your agent uses REA through MCP to inspect a target and trace the relevant code.
+It can use the evidence REA returns to ask follow-up questions, explain behavior,
+or build and test an implementation. The CLI uses the same workflows.
+
+![REA investigation flow: your agent asks about a local target, REA inspects and traces it using analysis tools, and the agent uses the returned code, references and unknowns to explain, implement and test.](website/public/assets/figures/rea-investigation-flow.svg)
+
+[Open the full-size figure](website/public/assets/figures/rea-investigation-flow.svg).
+
+<a id="current-status"></a>
+
+## What you can analyze
+
+REA covers native binaries, JavaScript and Electron apps, websites, .NET
+assemblies, Android apps, firmware, and recorded runtime and network activity.
+
+[Supported targets and requirements](docs/reference/supported-targets.md)
+
+<a id="choosing-a-deep-analysis-provider"></a>
+
+For native decompilation, choose a provider that supports your target format
+and host OS. See [choosing a deep analysis provider](docs/reference/supported-targets.md#choosing-a-deep-analysis-provider).
+
+## Build RL environments
+
+Build a local environment from a recorded web session or a Linux desktop app
+so an agent can practice a task and check its result.
+[Build an RL environment with REA](https://rea.tools/guides/rl-environments/).
+
+## FAQ
+
+<details>
+<summary><strong>Which agents can use REA?</strong></summary>
+
+Any agent that supports local MCP servers. Setup configures the
+[supported agents](docs/getting-started/installation.md#supported-agents); other clients can use
+[manual MCP registration](docs/getting-started/installation.md#mcp-registry).
+
+</details>
+
+<details>
+<summary><strong>Do I need a native analysis engine?</strong></summary>
+
+Deep native analysis uses Hopper, Ghidra, IDA or Kuna, depending on the target
+and operation. Static JavaScript and .NET inspection work without a native
+analysis engine. Setup can install Hopper after approval; Ghidra, IDA and Kuna
+use your existing installations. See [provider setup](docs/getting-started/installation.md#hopper)
+for the options and their supported targets.
+
+</details>
+
+<details>
+<summary><strong>Do I need to start Hopper first?</strong></summary>
+
+REA starts Hopper when an operation needs it. On macOS, a first-run dialog may
+ask you to choose demo mode or activate your license. Complete that prompt in the
+same user session before your first CLI/MCP operation or unattended job. Open
+Hopper manually if needed. See
+[Hopper startup and troubleshooting](docs/getting-started/installation.md#launcher-paths-and-troubleshooting).
+
+</details>
+
+<details>
+<summary><strong>What does installing the skill from skills.sh do?</strong></summary>
+
+The skill supplies investigation instructions for your agent. Use `npx rea-agents setup`
+to register REA's MCP server and install the matching instructions, then restart
+your agent. See [skill-only installation](docs/getting-started/installation.md#skill-only-installation).
+
+</details>
+
+<details>
+<summary><strong>What code does REA return?</strong></summary>
+
+Native analysis returns pseudocode and assembly. JavaScript/Electron analysis
+recovers modules and their relationships. Your agent uses these findings to
+write and test an implementation; the [showcases](#showcases) give worked examples.
+
+</details>
+
+<details>
+<summary><strong>Does REA upload my app?</strong></summary>
+
+REA analyzes targets locally. Your agent receives the tool results, and its
+model provider has its own data policy.
+
+</details>
+
+<details>
+<summary><strong>What should I do if I hit a bug?</strong></summary>
+
+Update first; a recent release may already fix it.
+
+For a CLI installed with `npm install --global` or `bun add --global`:
+
+```bash
+rea update
+```
+
+For agent setup through `npx`:
+
+```bash
+npx rea-agents@latest setup
+```
+
+If you're using an agent, complete the [setup refresh](#update-rea) and restart
+it. Retry the same task. If the problem persists, [open an issue](https://github.com/morluto/rea/issues)
+with your REA version, target type, steps to reproduce and error output.
+
+</details>
+
+## Documentation
+
+Start with the website's [worked guides](https://rea.tools/guides/).
+For exact options, prerequisites and result contracts:
+
+- [Installation and setup](docs/getting-started/installation.md): agent registration, provider configuration, updates and uninstall.
+- [Readiness and troubleshooting](docs/getting-started/installation.md#check-readiness-for-your-task): diagnose one agent or analysis engine.
+- [CLI and Evidence](docs/getting-started/cli.md): commands, provider selection, snapshots, import/export and exit statuses.
+- [MCP contracts](docs/reference/mcp-contracts.md) and [agent prompts](docs/getting-started/mcp-prompts.md): tool results, sessions and guided investigations.
+- [Tool catalog](docs/reference/mcp-contracts.md#generated-catalog): generated inventory of tools, providers and CLI commands.
+
+Report vulnerabilities through [SECURITY.md](SECURITY.md).
+
+## Community & Support
+
+- **Discord** — Ask questions and share what you’re investigating with our passionate community of over 50,000 reverse engineers and builders! [![Join the REA Discord](https://img.shields.io/badge/Join%20Discord-5865F2?style=flat-square&logo=discord&logoColor=white)](https://discord.gg/GkcryMnJDM)
+- **Twitter / X** — Follow [@reatools](https://x.com/reatools) for updates and announcements.
+- **Feedback & Ideas** — Want a new feature or support for a file format? [Open a GitHub issue](https://github.com/morluto/rea/issues) or [join our Discord](https://discord.gg/GkcryMnJDM) and let us know.
+
+## Star history
+
+🎉 **400,000 GitHub stars — thank you!**
+
+Thanks to everyone using REA, reporting bugs, requesting features, testing builds, and contributing fixes.
+
+<a href="https://rea.tools/contributors/">
+  <img src="website/public/contributors/avatars.png" alt="REA contributors" />
+</a>
+
+<a href="https://www.star-history.com/?repos=morluto%2Frea&amp;type=date">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=morluto/rea&amp;type=date&amp;theme=dark&amp;legend=top-left" />
+    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=morluto/rea&amp;type=date" />
+    <img alt="REA GitHub star history" src="https://api.star-history.com/chart?repos=morluto/rea&amp;type=date" />
+  </picture>
+</a>
+
+## Contributing
+
+We'd love your help with REA! [Open an issue](https://github.com/morluto/rea/issues) to
+report a bug or suggest a feature, or [send a pull request](https://github.com/morluto/rea/pulls)
+to improve the code or docs.
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for development setup and checks. See the
+[testing guide](docs/development/testing.md) for verification lanes.
+
+## Disclaimer
+
+See [DISCLAIMER.md](DISCLAIMER.md) for responsible-use guidance.
+
+The project's position on illegal or unauthorized use covers all REA versions,
+distribution channels, and platforms; each copy retains its applicable licenses.
+
+REA is for lawful research, education, interoperability, software preservation,
+and analysis of software you own or are authorized to examine.
+
+## License
+
+[MIT](LICENSE)
+
+REA-authored code is licensed under MIT. Third-party material retains its own
+licenses and copyright notices; see
+[Third-party notices](THIRD_PARTY_NOTICES.md) for the dependency inventory,
+preserved license texts, and external-tool terms.
+
+**You must legally obtain and be authorized to use commercial tools**, including
+IDA Pro / Hex-Rays decompilers, Hopper, and JEB, under their applicable
+licenses. REA grants no tool license, key, or activation entitlement. Trials and
+demos remain subject to vendor terms, including user, feature, automation, and
+output sharing restrictions. Cracked copies, stolen keys, unauthorized key
+sharing, and bypassing license restrictions are not authorized. This guidance
+does not amend MIT or third-party licenses.
