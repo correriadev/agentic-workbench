@@ -59,6 +59,8 @@ jobs:
           node-version: '24.22.3'
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: npm run check:fast
+      - name: Build REA artifacts
+        run: npm run build:cached
       - name: Test investigation and analysis contracts
         run: >-
           npm run test:local --
@@ -76,4 +78,6 @@ jobs:
           tests/boundary/mcp/analysisViewMcp.test.ts
       - name: Verify REA evidence handoff
         working-directory: .
-        run: python -m unittest discover -s tests -p 'test_rea_handoff.py' -v
+        run: |
+          test -f components/rea/dist/cli-runtime/cli.js
+          python -m unittest discover -s tests -p 'test_rea_handoff.py' -v
