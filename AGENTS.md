@@ -1,10 +1,15 @@
 # Agentic Workbench — Agent Instructions (`AGENTS.md`)
 
-Este repositório contém o catálogo canônico de skills de engenharia assistida por IA (`skills/`) e sua documentação arquitetural (`docs/`).
+Este repositório é a fonte oficial do conjunto de ferramentas de engenharia assistida por IA: skills canônicas (`skills/`), componentes integrados (`components/`) e contratos e documentação (`docs/`).
 
 ## 1. Princípios de Operação
 
 - **Auto-suficiência das Skills:** Cada skill em `skills/<nome>/SKILL.md` deve ser auto-contida, leve, objetiva e independente de provedor. Não adicione dependências em orquestradores externos removidos nem metadados proprietários.
+- **Origem única:** Edite as quatro skills compartilhadas em `skills/`, nunca diretamente nas cópias geradas de `components/100x/skills/`. Após alterá-las, execute `python scripts/sync_100x_skills.py` e regenere o plugin; valide com `--check`.
+- **Abrangência e evidência:** O ferramental deve apoiar projetos de qualquer tipo de dispositivo eletrônico. Cada projeto deve ter suíte E2E adequada à sua fronteira, sem afirmar cobertura não demonstrada. Análise de legado, migração e paridade são objetivos independentes; não os presuma como etapas obrigatoriamente ligadas.
+- **Atualizações externas:** Siga `upstreams/README.md` e `upstreams/sources.json`. Compare o último commit integrado com a origem oficial, preserve alterações locais, valide o componente e suas integrações, registre decisões e apresente um PR quando autorizado. Preserve o histórico dos subtrees com merge commit ou fast-forward; não use squash nem rebase no PR que os integra ou atualiza. Não resolva conflitos automaticamente escolhendo um lado.
+- **Dependências do REA:** Os gitlinks de `components/rea/third_party/` são registrados na `.gitmodules` raiz. Após mudanças no registro do REA, execute `python scripts/sync_rea_submodules.py` e valide com `--check`; inicialize dependências apenas quando necessárias.
+- **Instruções por componente:** Ao trabalhar em `components/rea/` ou `components/100x/`, consulte suas instruções pertinentes. Políticas da tarefa e do usuário prevalecem; não transforme um fluxo específico de um componente em etapa obrigatória para todos os trabalhos.
 - **Contexto do Projeto:** Consulte `.project-mapper/graph.sqlite` com a CLI compatível em modo `--offline` quando disponível. Se o mapa ou a CLI estiver ausente, ilegível ou incompleto, siga `docs/README.md` e seu índice; consulte as fontes e os padrões relevantes em qualquer caso.
 - **Estilo e Postura (Plugins Terceiros):**
   - **Caveman:** Respostas diretas, sem cerimônia ou *fluff*, preservando toda substância técnica.
@@ -29,6 +34,11 @@ python skills/project-memory/scripts/generate_docs_graph.py docs
 
 # Validar ontologia e documentos em docs/
 python skills/project-memory/scripts/validate_ontology.py docs
+
+# Validar origens e cópias geradas
+python scripts/check_upstreams.py
+python scripts/sync_100x_skills.py --check
+python scripts/sync_rea_submodules.py --check
 ```
 
 ## 4. Sincronização de Skills para Coding Agents

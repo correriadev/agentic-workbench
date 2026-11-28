@@ -1,6 +1,6 @@
 ---
 name: project-mapper
-description: Map or refresh a Git snapshot across code, configuration, tests, entrypoints and infrastructure, then investigate and query source-backed relationships in SQLite.
+description: Use when mapping or refreshing a Git snapshot across code, configuration, tests, entrypoints and infrastructure, then querying source-backed relationships in SQLite.
 ---
 
 # Project Mapper

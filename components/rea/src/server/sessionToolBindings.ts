@@ -87,6 +87,7 @@ export interface SessionDerivedToolOptions {
 /** The artifact resource scope application workflows read caller-named files under. */
 export interface ApplicationWorkflowToolOptions {
   readonly resources: ArtifactResourceScope;
+  readonly investigation?: BinarySessionPort | undefined;
 }
 
 /**
@@ -254,7 +255,7 @@ export const bindManagedWorkflowTools = (
 });
 
 export const bindApplicationWorkflowTools = (
-  { resources }: ApplicationWorkflowToolOptions,
+  { resources, investigation }: ApplicationWorkflowToolOptions,
   { evidenceById }: AnalysisViewRetention,
 ): ContractToolBindings => {
   const playwright = new PlaywrightTraceService(
@@ -326,6 +327,34 @@ export const bindApplicationWorkflowTools = (
         compareJavaScriptExportShapesExecution(input, evidenceById, {
           signal,
         }),
+    },
+    update_investigation_graph: {
+      admission: "application",
+      workflow: async (input, { signal }) => {
+        const { updateInvestigationGraph } =
+          await import("../application/investigation/InvestigationGraphService.js");
+        const { emptyInvestigationSnapshotReader } =
+          await import("../application/investigation/InvestigationSnapshotBundle.js");
+        return updateInvestigationGraph(
+          input,
+          investigation ?? emptyInvestigationSnapshotReader,
+          signal,
+        );
+      },
+    },
+    record_behavior_governance: {
+      admission: "application",
+      workflow: async (input, { signal }) => {
+        const { recordBehaviorGovernance } =
+          await import("../application/investigation/BehaviorGovernanceService.js");
+        const { emptyInvestigationSnapshotReader } =
+          await import("../application/investigation/InvestigationSnapshotBundle.js");
+        return recordBehaviorGovernance(
+          input,
+          investigation ?? emptyInvestigationSnapshotReader,
+          signal,
+        );
+      },
     },
     // The ledger refuses Evidence formats through the format owner.
     build_reconstruction_obligation_ledger: {

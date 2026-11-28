@@ -568,7 +568,7 @@ export const createServer = (
         webModuleTrace,
         webSourceLocation,
         javascriptRecovery: javascriptRecoveryService,
-        applicationWorkflows: { resources: artifactResources },
+        applicationWorkflows: { resources: artifactResources, investigation: session },
         guidedWorkflows: promptsForToolFamilies(server.advertisedToolFamilies),
       });
       // Build tool responses are redacted as a whole; they record nothing.

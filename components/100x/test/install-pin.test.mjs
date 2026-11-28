@@ -7,7 +7,7 @@ import { PINS } from '../lib/pins.mjs';
 import { ROOT } from './helpers.mjs';
 
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
-const { version } = JSON.parse(read('package.json'));
+const version = '0.1.1'; // The preserved original upstream release, not this adapted package.
 const FILE = `100x-engineer-skill-${version}.tgz`;
 const URL = `https://github.com/DeadInternetStudios/100x-engineer-skill/releases/download/v${version}/${FILE}`;
 const PLUGIN_README = `${PLUGIN_DIR}/README.md`;
@@ -15,36 +15,31 @@ const INSTALL_PAGE = 'docs/install.md';
 const SHA256 = /\b[0-9a-f]{64}\b/g;
 const checksums = (rel) => [...new Set(read(rel).match(SHA256) ?? [])];
 
-test('the install step in the plugin README names the release by version and checks one SHA-256 before npm runs it', () => {
+test('the plugin installs the integrated checkout without running package scripts', () => {
   const readme = read(PLUGIN_README);
   const lines = readme.split('\n');
-  const download = lines.findIndex((line) => line.includes(URL));
-  assert.ok(download >= 0, `the README downloads ${URL}`);
-  const check = lines.find((line) => line.includes(FILE) && line.includes('shasum -a 256 -c -'));
-  assert.ok(check, 'the README checks the file with shasum');
-  assert.match(check, /^\s*echo "[0-9a-f]{64} {2}/, 'the checksum is in the step, not behind a link');
-  const install = lines.find((line) => line.includes('npm install -g') && line.includes(FILE));
-  assert.ok(install, 'npm installs the file that was checked');
-  assert.ok(lines.indexOf(check) > download && lines.indexOf(install) > lines.indexOf(check), 'download, then check, then install');
-  for (const line of [lines[download], check, install]) assert.ok(line.trimEnd().endsWith('&&'), `a failed step stops the chain: ${line.trim().slice(0, 40)}`);
+  const install = lines.findIndex((line) => line.includes('npm install -g --ignore-scripts ./components/100x &&'));
+  const setup = lines.findIndex((line) => line.trim() === '100x install');
+  assert.ok(install >= 0 && setup > install, 'install the local package without scripts before setup');
+  assert.ok(readme.includes('trusted Agentic Workbench checkout'));
+  assert.ok(!readme.includes(URL), 'do not silently install the upstream edition');
 });
 
-test('the plugin README and the install page carry the same checksum, in the shape of SHA-256', () => {
-  const plugin = checksums(PLUGIN_README);
+test('the original upstream release reference retains its SHA-256 and is identified separately', () => {
   const page = checksums(INSTALL_PAGE);
-  assert.equal(plugin.length, 1, 'the plugin README holds one checksum');
-  assert.deepEqual(page, plugin, 'the install page holds the same one');
-  assert.equal(read(INSTALL_PAGE).split(plugin[0]).length - 1, 3, 'the page lists it once, then uses it in the shell command and in the PowerShell command');
+  assert.equal(page.length, 1, 'the original release has one checksum');
+  assert.equal(read(INSTALL_PAGE).split(page[0]).length - 1, 3, 'list the digest and verify both shell and PowerShell downloads');
+  assert.ok(read(INSTALL_PAGE).includes('not the integrated Workbench'));
 });
 
 // The root README is inside the release file, so it cannot carry that file's checksum. A copy of the commands without it would run without the check, which a reader
 // who pastes the whole block cannot tell apart from the real thing. So the README holds no command that fetches or installs the tool, and links to the one that does.
-test('the root README holds no command that downloads or installs the tool, and links to the install page that does the check', () => {
+test('the root README directs integrated installations to the Workbench checkout', () => {
   const readme = read('README.md');
   assert.deepEqual(readme.match(SHA256) ?? [], [], 'no 64-hex string in the packed README');
   assert.doesNotMatch(readme, /\bcurl\b|npm (install|i|add) -g|releases\/download/, 'no download or global install in the README');
-  assert.ok(readme.includes('docs/install.md#install-a-pinned-release'), 'it links to the page that has the checksum');
-  assert.match(read(INSTALL_PAGE), /^### Install a pinned release$/m, 'and that link lands on a heading');
+  assert.ok(readme.includes('docs/install.md#from-a-workbench-checkout'));
+  assert.match(read(INSTALL_PAGE), /^### From a Workbench checkout$/m);
 });
 
 test('the install page does not go on to install when the checksum or npm fails', () => {

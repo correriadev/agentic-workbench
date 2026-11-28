@@ -1,6 +1,6 @@
 {
   "name": "100x-engineer-skill",
-  "version": "0.1.1",
+  "version": "0.1.1-workbench.1",
   "description": "100x is a skill by a former Cursor engineer that turns prompts into formally verified, production-ready code",
   "private": true,
   "type": "module",
@@ -21,11 +21,11 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/DeadInternetStudios/100x-engineer-skill.git"
+    "url": "git+https://github.com/correriadev/agentic-workbench.git"
   },
-  "homepage": "https://github.com/DeadInternetStudios/100x-engineer-skill#readme",
+  "homepage": "https://github.com/correriadev/agentic-workbench#readme",
   "bugs": {
-    "url": "https://github.com/DeadInternetStudios/100x-engineer-skill/issues"
+    "url": "https://github.com/correriadev/agentic-workbench/issues"
   },
   "files": [
     "bin",

@@ -2,23 +2,22 @@
 
 Give your coding agent one brief and get back a prototype worth keeping. 100x writes the prompt you would have written with an hour to spare. Then it builds the thing and polishes the look. It checks the one part that must not break, and a second model reviews it in rounds. You get a report with screenshots, test results and anything still open.
 
-This plugin is the skills. They call the `100x` command line tool, which keeps the clock, takes the screenshots, runs the checks and writes the report. Install the tool as well, or the skills have nothing to call. The tool and the skills live in one open-source repository: [DeadInternetStudios/100x-engineer-skill](https://github.com/DeadInternetStudios/100x-engineer-skill).
+This plugin is the skills. They call the `100x` command line tool, which keeps the clock, takes the screenshots, runs the checks and writes the report. Install the tool as well. This integrated edition lives in [Agentic Workbench](https://github.com/correriadev/agentic-workbench), based on [DeadInternetStudios/100x-engineer-skill](https://github.com/DeadInternetStudios/100x-engineer-skill).
 
 ## Install
 
 You need Claude Code, Node.js 22 or newer, and git. The skills also load in Claude's other apps. A run needs a shell with the tool installed, so Claude Code is where it is used and tested.
 
 1. Add this plugin from the directory.
-2. Install the tool, once. It comes from release 0.1.1, one file with a fixed SHA-256, and npm runs nothing until the checksum matches:
+2. Install the integrated tool from the intended revision of a trusted Agentic Workbench checkout. From its root:
 
    ```bash
-   curl -fsSLO https://github.com/DeadInternetStudios/100x-engineer-skill/releases/download/v0.1.1/100x-engineer-skill-0.1.1.tgz &&
-   echo "1a745ddade5db30a413baafe8dc7e1ef91bc9b8c4486d8be220b047013257118  100x-engineer-skill-0.1.1.tgz" | shasum -a 256 -c - &&
-   npm install -g ./100x-engineer-skill-0.1.1.tgz &&
+   npm install -g --ignore-scripts ./components/100x &&
    100x install
    ```
 
-   The check prints `100x-engineer-skill-0.1.1.tgz: OK`. If it prints anything else, the chain stops and nothing is installed. Windows commands are in [docs/install.md](https://github.com/DeadInternetStudios/100x-engineer-skill/blob/main/docs/install.md#install-a-pinned-release).
+   The install runs no package scripts. The upstream release is a separate
+   edition and does not include the Workbench integration.
 
 3. In Claude Code, run `/100x-engineer:100x-setup`. It asks which plan you are on and picks which model builds and which one judges.
 4. Give it a job:
@@ -27,7 +26,7 @@ You need Claude Code, Node.js 22 or newer, and git. The skills also load in Clau
    /100x-engineer:100x Let me compare any stock with the S&P 500 in my stock market research app
    ```
 
-`100x install` sets up `~/.100x`, puts a link to `100x` in `~/.local/bin`, and links the skills into `~/.agents/skills` for agents that read that folder. It writes nothing into `~/.claude`, so the plugin's skills are the only copies Claude Code sees. `100x doctor` checks the result.
+`100x install` sets up `~/.100x`, puts a link to `100x` in `~/.local/bin`, and links the skills into `~/.agents/skills` for agents that read that folder. It writes nothing into `~/.claude`, so the plugin's skills are the only copies Claude Code sees. `100x doctor` checks the result. Mapping and engineering contracts need Python 3.12+, SQLite 3.37+ and Git. The `100x workbench` adapter runs the intact Python modules shipped with the CLI; the plugin never asks the agent to rebuild them from Markdown.
 
 ## Modes
 
@@ -52,7 +51,7 @@ What the skills tell Claude to do, all on your computer:
 
 - Run `100x` commands, your project's own build and tests, and a local dev server.
 - Take screenshots of the pages it builds with Playwright, with the browser muted.
-- Write a `.100x/` folder in your project, kept out of git. Write a `verify/` folder with the ledger of checked properties, which git tracks. Commit in your repo. It never pushes to a remote or opens a pull request.
+- Write a `.100x/` folder in your project, kept out of git. Write a `verify/` folder with the ledger of checked properties, which git tracks. Commit in your repo. It never pushes to a remote or opens a pull request unless you authorize that action.
 - Start helpers for the review and for overnight children, with Claude's own subagent tool. A helper reads and writes your project with your permissions.
 
 Only these reach the network, and only when you ask for them:
@@ -74,6 +73,6 @@ The `100x` tool has no analytics and no server of its own.
 
 ## More
 
-- Docs and source: [github.com/DeadInternetStudios/100x-engineer-skill](https://github.com/DeadInternetStudios/100x-engineer-skill)
-- Bugs and questions: [open an issue](https://github.com/DeadInternetStudios/100x-engineer-skill/issues/new)
+- Docs and source: [Agentic Workbench](https://github.com/correriadev/agentic-workbench)
+- Bugs and questions: [open an issue](https://github.com/correriadev/agentic-workbench/issues/new)
 - License: MIT. Parts adapt [pstack](https://github.com/cursor/plugins/tree/main/pstack), also MIT. See `NOTICE.md`.

@@ -12,12 +12,14 @@ updated: 2026-11-19
 # Project Architecture
 
 ## OVERVIEW
-Modular Skill Catalog Architecture. AI engineering skills operate as decoupled, self-contained capability packages with standard markdown specifications and execution wrappers.
+Modular Workbench architecture. Canonical skills operate as self-contained capability packages; REA and 100x are integrated components updated from recorded official baselines. Integration is selected by task and target rather than enforcing a single universal journey.
 
 ## FOLDER STRUCTURE
 <folder_structure>
 ```
 agentic-workbench/
+├── components/                   # Integrated REA and 100x source trees
+├── upstreams/                    # Official baseline registry and update procedure
 ├── docs/                         # Repository memory, architecture decisions, and test protocol
 │   ├── adr/                      # Architectural Decision Records (ARCHITECTURE.md, TESTS.md)
 │   ├── .digest.md                # Rapid orientation digest for AI agents
@@ -36,6 +38,7 @@ agentic-workbench/
 - **Product & Discovery Skills**: Problem framing, experiment design, backlog refinement, meta-prompt generation, and UI prototype parsing (`brainstorming`, `experiment-design`, `pbb-design`, `prompt-generator`, `read-ui-prototype`).
 - **Navigation, Mentorship & Delegation**: Repository mapping, AST graph discovery, contextual reasoning, outcome briefs, decision sparring, and CLI delegation wrappers (`project-mapper`, `codebase-memory`, `contextual-mentorship`, `outcome-delegation`, `decision-sparring`, `ask-antigravity`, `ask-codex`, `ask-opencode`).
 - **Operational Infrastructure**: Repository cleanup scripts and intentional local agent synchronization (`scripts/sync_skills.py`, `scripts/cleanup.ps1`, `scripts/cleanup.sh`).
+- **Integrated Components**: REA and 100x retain their own runtime and tests. Workbench-owned adapters and generated package copies connect them to canonical skills; `upstreams/sources.json` records official baselines.
 
 ## DEPENDENCY RULES
 | Layer | May import | FORBIDDEN |

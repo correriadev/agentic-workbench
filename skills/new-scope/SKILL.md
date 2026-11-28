@@ -1,6 +1,6 @@
 ---
 name: new-scope
-description: Build or revise an engineering specification from intent and repository evidence. Use to plan a feature or fix, map unit-first RED/GREEN work, or query implementation and verification gaps in a New Scope SQLite graph.
+description: Use when building or revising an engineering specification from intent and repository evidence, mapping unit-first RED/GREEN work, or querying implementation and verification gaps in a New Scope SQLite graph.
 ---
 
 # New Scope

@@ -1,4 +1,5 @@
 import type { z } from "zod";
+import type { investigationGraphGovernanceItemSchema } from "./investigationGraphView.js";
 import type { AnalysisInputError } from "../analysisErrorCore.js";
 import type { AnalysisError } from "../analysisErrorBase.js";
 import { evidenceLocalTarget, type Evidence } from "../evidence.js";
@@ -60,6 +61,10 @@ export interface AnalysisViewParent {
     readonly items: readonly FormatRecordHeader[];
     readonly total: number;
   };
+  /** Exact decisions admitted by the investigation before projection. */
+  readonly investigationGovernance?: z.output<
+    typeof investigationGraphGovernanceItemSchema
+  >[];
 }
 import {
   canBorrowParsedJsonSnapshot,

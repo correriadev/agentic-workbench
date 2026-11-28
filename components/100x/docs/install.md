@@ -4,11 +4,13 @@ The short version is in the [README](../README.md#install). This page has every 
 
 100x is two parts. The skills are folders an agent reads. They call one command line tool, `100x`, for what a prompt cannot do: the clock, the screenshots, the judge, the checks and the report. Both parts are in this repo. You need Node 22 or newer. Playwright is found in the project or in `~/.100x`. If neither has it, `100x browsers` installs it into `~/.100x`.
 
-There are three ways in. The first gives you everything and is the one this repo is tested on.
+The integrated edition is maintained in Agentic Workbench. Install it from a
+trusted Workbench checkout at the intended Git revision. The upstream release
+instructions below apply only to the original 100x, without this integration.
 
-### From a clone
+### From a Workbench checkout
 
-Clone or download this repo, `cd` into it, then run the installer:
+From `components/100x` in that checkout, run the installer:
 
 ```bash
 ./scripts/install.sh --dry-run   # preview
@@ -24,9 +26,12 @@ The installer makes symlinks, a few small files and the folders for them, and no
 
 Run it again any time. It reports `unchanged` for what is already right. It never replaces a real folder or file, and it replaces a link that points elsewhere only with `--force`. A `git pull` in this repo updates the install because everything is a link.
 
-### Install a pinned release
+### Original upstream pinned release
 
-Each release has one file, `100x-engineer-skill-<version>.tgz`. This page names the SHA-256 of the current one, so you can check it before npm runs anything from it. No clone is needed.
+This section describes the original upstream 100x, not the integrated Workbench
+edition. Its release does not include the Workbench integration. Each upstream
+release has one file, `100x-engineer-skill-<version>.tgz`; verify its SHA-256
+before npm runs anything from it.
 
 - Version: `0.1.1`
 - SHA-256: `1a745ddade5db30a413baafe8dc7e1ef91bc9b8c4486d8be220b047013257118`
@@ -65,14 +70,8 @@ A `git pull` in this repo updates the install, because the junctions and launche
 
 ### With skills.sh
 
-[skills.sh](https://skills.sh) is a directory of skills and a command line tool, `skills`, that copies them into the apps you use. There is nothing to submit: a repo is listed once people install it with that tool.
-
-```bash
-npx skills add DeadInternetStudios/100x-engineer-skill --skill '*' -g   # all thirteen skills, copied into your global skills folder (-g, or `100x install` does not see them)
-npx skills add DeadInternetStudios/100x-engineer-skill --list         # what is in the repo, installing nothing
-npx skills update -g                                                  # bring the copies up to date
-```
-
-The `skills` tool installs skills and nothing else, so the `100x` tool still has to come from one of the two ways above. Run `100x install` after it: it sees the copies, reports `present`, and does not touch them. `100x doctor` says whether each copy holds the same files as the checkout the tool runs from, because a skill written for a newer tool can call a command an older one does not have.
+The original upstream's skills.sh listing supplies the original skills, not the
+integrated Workbench variants. Use the Workbench checkout's skill synchronization
+and the local installer above to keep the CLI and skills on the same revision.
 
 Every skill is complete in its own folder, so one installed alone is not broken. It names the other skills by their names and prints the guides they share with `100x ref <name>`, and `100x validate` fails on any skill that points at a file outside its own folder. The `skills` tool counts installs anonymously. `DISABLE_TELEMETRY=1` turns that off.

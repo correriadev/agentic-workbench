@@ -1,6 +1,6 @@
 ---
 name: execute-scope
-description: Implement changes, author checks, or run project procedures after presenting a plan; execute New Scope tasks and collect candidate-specific evidence for QA Scope.
+description: Use when implementing changes, authoring checks, or running procedures after presenting a plan; execute New Scope tasks and collect candidate-specific evidence for QA Scope.
 ---
 
 # Execute Scope (`execute-scope`)

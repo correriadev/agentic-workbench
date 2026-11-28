@@ -135,8 +135,8 @@ test('an allow rule in the plugin names single commands, never a whole tool, a s
   assert.ok(rules.some(({ rule }) => rule === '100x shots *') && rules.some(({ rule }) => rule === '100x text lint *'), 'the judge keeps the two 100x tools its task offers');
 });
 
-test('each script under skills/ ships as a Markdown file with the same code, and its skill says how to use it', () => {
-  const sources = listFiles(path.join(ROOT, 'skills')).filter((rel) => SCRIPT.test(rel));
+test('standalone JavaScript templates ship as Markdown, and Python tools run from the CLI package', () => {
+  const sources = listFiles(path.join(ROOT, 'skills')).filter((rel) => SCRIPT.test(rel) && !/^(project-mapper|new-scope|execute-scope|qa-scope)\//.test(rel));
   assert.ok(sources.length >= 6, 'the 100x skill carries its six templates');
   for (const rel of sources) {
     const copy = fs.readFileSync(path.join(dir, 'skills', `${rel}.md`), 'utf8');
@@ -161,6 +161,8 @@ test('a rebuild repairs a plugin folder that holds a stale file, a deleted skill
     put('LICENSE');
     put('NOTICE.md');
     put('skills/kept/SKILL.md');
+    put('skills/qa-scope/SKILL.md');
+    put('skills/qa-scope/__pycache__/contract.cpython-312.pyc', '\0compiled');
     const at = (rel) => path.join(root, PLUGIN_DIR, rel);
     put(`${PLUGIN_DIR}/README.md`, 'mine\n');
     put(`${PLUGIN_DIR}/${ICON}`, 'icon');
@@ -172,6 +174,7 @@ test('a rebuild repairs a plugin folder that holds a stale file, a deleted skill
     assert.deepEqual(pluginProblems(root), []);
     assert.ok(!fs.existsSync(at('bin')), 'the folder the stale file sat in is gone too');
     assert.ok(!fs.existsSync(at('skills/deleted')));
+    assert.ok(!fs.existsSync(at('skills/qa-scope/__pycache__')), 'Python caches do not enter the plugin');
     assert.equal(fs.readFileSync(at('README.md'), 'utf8'), 'mine\n');
     assert.equal(fs.readFileSync(at(ICON), 'utf8'), 'icon');
     assert.equal(JSON.parse(fs.readFileSync(at('.claude-plugin/plugin.json'), 'utf8')).version, '1.2.3');
