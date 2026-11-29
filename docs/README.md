@@ -25,6 +25,11 @@ If an exact path is supplied, read it directly. Otherwise use this order:
 
 ## Construction and QA Planning
 
+The Workbench includes REA and 100x under `components/`. Their official source
+baselines, update rules and integration checks are documented in
+[`upstreams/README.md`](../upstreams/README.md). Shared Workbench skills are
+canonical under `skills/`; the 100x distribution receives generated copies.
+
 `new-scope` records the specification in `context.sqlite` and renders `SCOPE.md`. Its optional Execute Scope export becomes a revision-bound `tasks.json` when Execute Scope publishes it. `qa-scope plan` produces `qa.json`; if no New Scope database exists it can initialize a standalone scope. Reconcile the scope and QA revisions before execution. `execute-scope` executes RED → GREEN and planned evidence checks. `qa-scope check` judges candidate-specific evidence.
 
 

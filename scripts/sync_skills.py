@@ -16,6 +16,9 @@ import sys
 
 ROOT_DIR = pathlib.Path(__file__).resolve().parents[1]
 REPO_SKILLS = ROOT_DIR / "skills"
+X100_SKILLS = ROOT_DIR / "components" / "100x" / "skills"
+REA_SKILL = ROOT_DIR / "components" / "rea" / ".agents" / "skills" / "reverse-engineer-anything"
+UNSLOP_SKILL = ROOT_DIR / "components" / "100x" / "vendor" / "unslop-text"
 HOME = pathlib.Path.home()
 
 TARGETS = {
@@ -98,14 +101,32 @@ PROVIDER_POLICY_TOKENS = {
 }
 
 
+def get_skill_sources():
+    sources = {}
+    def add(path):
+        if not path.is_dir() or not (path / 'SKILL.md').is_file():
+            return
+        if path.name in sources:
+            raise ValueError(f'Duplicate canonical skill name: {path.name}')
+        sources[path.name] = path
+    if REPO_SKILLS.is_dir():
+        for path in sorted(REPO_SKILLS.iterdir()):
+            add(path)
+    if X100_SKILLS.is_dir():
+        for path in sorted(X100_SKILLS.iterdir()):
+            if path.name == '100x' or path.name.startswith('100x-'):
+                add(path)
+    add(REA_SKILL)
+    add(UNSLOP_SKILL)
+    return sources
+
+
 def get_available_skills():
-    if not REPO_SKILLS.exists():
-        return []
-    return sorted([d.name for d in REPO_SKILLS.iterdir() if d.is_dir() and (d / "SKILL.md").exists()])
+    return sorted(get_skill_sources())
 
 
 def sync_single_skill(src_dir: pathlib.Path, dst_dir: pathlib.Path, dry_run: bool = False,
-                      target_name: str = None):
+                      target_name: str = None, workbench_rea: bool = False):
     transformations = []
     for path in sorted(src_dir.rglob("*")):
         if path.is_file():
@@ -115,11 +136,28 @@ def sync_single_skill(src_dir: pathlib.Path, dst_dir: pathlib.Path, dry_run: boo
                     if target_name not in policies:
                         raise ValueError("A known target_name is required to render provider policy tokens")
                     transformations.append((path.relative_to(src_dir), token, policies[target_name].encode("utf-8")))
+    if workbench_rea:
+        path = src_dir / 'SKILL.md'
+        content = path.read_bytes()
+        old_command = b'npx -y rea-agents@latest analyze-javascript-application'
+        old_fallback = (b'Prefer an existing `rea` CLI. When none is installed and REA package acquisition\n'
+                        b'is within the authorized scope, use `npx -y rea-agents@latest` in its place from a\n'
+                        b'trusted directory outside the target project, with absolute target paths.')
+        new_fallback = (b'Use the REA CLI built from the Agentic Workbench checkout, with absolute target paths. '
+                        b'If unavailable, follow the Workbench component setup; do not substitute an upstream package. '
+                        b'Update this component through the Workbench upstream process, not `rea update`.')
+        for old, new in ((old_command, b'rea analyze-javascript-application'), (old_fallback, new_fallback)):
+            if content.count(old) != 1:
+                raise ValueError('REA skill fallback changed; reconcile it before synchronization')
+            transformations.append((path.relative_to(src_dir), old, new))
 
     existed = dst_dir.exists()
     action = "Substituir (mirror)" if existed else "Criar"
     if transformations:
-        token_names = ", ".join(sorted({t[1].decode() for t in transformations}))
+        names = {t[1].decode() for t in transformations if t[1] in PROVIDER_POLICY_TOKENS}
+        if workbench_rea:
+            names.add('REA Workbench runtime')
+        token_names = ", ".join(sorted(names))
         files_str = ", ".join(sorted({str(t[0]) for t in transformations}))
         action += f"; transformar {token_names} -> {target_name} em {files_str}"
     if dry_run:
@@ -146,7 +184,12 @@ def main():
     if args.no_prune and args.prune_renamed:
         parser.error("--no-prune e --prune-renamed não podem ser usados juntos")
 
-    available_skills = get_available_skills()
+    try:
+        sources = get_skill_sources()
+    except ValueError as error:
+        print(f'Erro: {error}', file=sys.stderr)
+        sys.exit(1)
+    available_skills = sorted(sources)
     if not available_skills:
         print(f"Erro: Nenhuma skill válida encontrada em {REPO_SKILLS}", file=sys.stderr)
         sys.exit(1)
@@ -184,9 +227,10 @@ def main():
                         print(f"   [-] [PRUNED] Removida obsoleta: {item.name}")
 
         for skill_name in skills_to_sync:
-            src = REPO_SKILLS / skill_name
+            src = sources[skill_name]
             dst = target_dir / skill_name
-            action = sync_single_skill(src, dst, dry_run=args.dry_run, target_name=target_name)
+            action = sync_single_skill(src, dst, dry_run=args.dry_run, target_name=target_name,
+                                       workbench_rea=src == REA_SKILL)
             prefix = "[PLAN] " if args.dry_run else "[OK]   "
             print(f"   {prefix}{action}: {skill_name}")
 

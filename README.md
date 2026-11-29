@@ -2,7 +2,9 @@
 
 > Catálogo canônico de skills e protocolos de engenharia de software para coding agents locais (**Google Antigravity**, **OpenAI Codex**, **OpenCode** e **Claude Code**).
 
-O Workbench oferece skills independentes para planejar a mudança, construir com testes e julgar a evidência de entrega.
+O Workbench reúne skills canônicas, o REA e o 100x para investigar, mapear, testar e executar trabalho de engenharia. Cada capacidade pode ser escolhida conforme o projeto e sua fronteira; o objetivo é uma suíte E2E adequada para cada projeto, com cobertura e incertezas explícitas.
+
+Os componentes mantêm seus próprios runtimes e requisitos. As skills compartilhadas ficam em `skills/`; suas cópias na distribuição do 100x são geradas e verificadas a partir dessa fonte. O procedimento para incorporar atualizações dos projetos oficiais está em [`upstreams/README.md`](upstreams/README.md).
 
 ---
 
@@ -44,6 +46,28 @@ python scripts/sync_skills.py --target opencode      # ~/.config/opencode/skills
 
 ### Passo 3: Use as skills diretamente nos agentes
 Uma vez sincronizadas, invoque as skills em qualquer projeto pelo nome ou objetivo no chat do seu agente.
+
+O sincronizador descobre também as skills do 100x, `unslop-text` e a skill de
+investigação do REA. Instalar suas instruções não instala os runtimes nem
+registra automaticamente o servidor MCP do REA. Para preparar o REA integrado,
+execute `npm ci --ignore-scripts` e `npm run build:cached` em `components/rea/`,
+com o Node.js exigido pelo componente. O 100x integrado possui instruções em
+[`components/100x/docs/install.md`](components/100x/docs/install.md).
+Atualize o REA integrado pelo procedimento de `upstreams/`, para preservar as
+adaptações do Workbench.
+As cinco dependências Git opcionais de `components/rea/third_party/` mantêm seus
+commits fixados como submódulos na `.gitmodules` raiz. Inicialize apenas as que
+forem necessárias para o trabalho; o build básico não as inicializa.
+
+Antes de distribuir mudanças nas skills compartilhadas, execute:
+
+```bash
+python scripts/sync_100x_skills.py
+node components/100x/scripts/build-claude-plugin.mjs
+python scripts/sync_100x_skills.py --check
+python scripts/check_upstreams.py
+python scripts/sync_rea_submodules.py --check
+```
 
 ---
 
@@ -141,6 +165,8 @@ python scripts/sync_skills.py --dry-run
 
 ```text
 agentic-workbench/
+├── components/                     # REA e 100x integrados
+├── upstreams/                      # Origens, versões e atualização
 ├── docs/                           # Documentação e memória do repositório
 │   ├── .digest.md                  # Orientação de leitura rápida para IAs (< 60 linhas)
 │   ├── .graph.json                 # Grafo de relacionamentos entre documentos

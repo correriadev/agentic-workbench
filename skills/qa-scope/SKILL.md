@@ -1,6 +1,6 @@
 ---
 name: qa-scope
-description: Define precise QA evidence obligations with plan, or judge candidate evidence against a published contract with check.
+description: Use when defining QA evidence obligations with plan, or judging candidate evidence against a published contract with check.
 ---
 
 # QA Scope
@@ -32,6 +32,17 @@ Group by material risk and design each obligation to expose a plausible defect u
 - For a new observability point, state the required semantics and correlation key. Mark unavailable physical names as pending rather than inventing them. Identify the decision or observability work required and the point at which exact details must be resolved.
 
 Keep useful regression checks. After a behavior change or escaped defect, vary the data, ordering or failure mode that could reveal the gap. Make decisive findings reproducible with the setup, correlation reference and expected and observed outcomes. [Quality principles](https://github.com/correriadev/agentic-workbench/blob/main/laws-of-software-engineering/quality.md)
+
+Before publishing, identify exact build outputs that would otherwise change
+the source candidate during checks. Declare only those paths in the optional
+`candidate_policy: {"generated_outputs": ["bin/Debug", "obj/Debug"]}` within
+the QA contract; paths are relative to the primary project root. The adapter
+rejects exclusions that overlap tracked files or declared source/test inputs.
+Do not assume every directory named `bin`, `build` or `dist` is disposable.
+When a check uses a built executable or other generated product, declare the
+specific project-relative files in its `runtime_artifacts` array and bind their
+digests before and after the check. Identify these files from the actual command
+and environment; the adapter cannot infer an undeclared runtime dependency.
 
 ## Output
 
@@ -83,3 +94,14 @@ include the reason as `contract_gap`. If the contract is unreadable, stale,
 or missing, report INCONCLUSIVE with the reason and defer persistence until
 there is a valid contract to reference. A valid empty contract requires the
 explicit rationale documented in plan.
+
+Use `candidate --project-root ROOT` before and after each check and in the
+assessment. `summary --project-root ROOT --environment-json
+'{"T1/check":"observed environment identity"}'` validates current contracts,
+candidate, local artifact hashes and caller-confirmed environment identities.
+It does not establish the actual environment or prove assertions: the reviewer
+must inspect those. Source symlinks cannot be fingerprinted by this adapter.
+Artifacts must be local files within the task project; save snapshots of remote
+evidence in `.100x/` with provenance and inspect them before assessment.
+For runtime bindings, relocation, prior identities and portable bundles, use
+[Evidence portability](references/evidence-portability.md).

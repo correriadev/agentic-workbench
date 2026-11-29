@@ -32,6 +32,12 @@ REQUIRED: Maintain the following minimum coverage levels:
 | CLI Delegation Wrappers | 100% | All offline argument parsing, mode switching, and error paths verified |
 | Repository Synchronization | 100% | Clean dry-run execution across Antigravity, Codex, OpenCode, and Claude |
 
+For integrated components, run the affected component's focused checks plus
+cross-component workflows. `python scripts/check_upstreams.py` verifies recorded
+subtree baselines, and `python scripts/sync_100x_skills.py --check` detects drift
+from canonical skills. Report skipped browser, provider, platform and environment
+checks explicitly; simulated dependencies do not prove a real provider.
+
 ## MOCK MATRIX
 | Dependency Type | Unit Tests | Integration Tests | NEVER Mock |
 |---|---|---|---|

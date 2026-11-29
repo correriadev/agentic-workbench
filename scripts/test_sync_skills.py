@@ -102,6 +102,23 @@ class SyncSkillsTests(unittest.TestCase):
     def test_discovery(self):
         self.assertIn("ask-claude", sync_skills.get_available_skills())
 
+    def test_components_are_discoverable_without_shadowing_canonical_skills(self):
+        sources = sync_skills.get_skill_sources()
+        self.assertEqual(sources['qa-scope'], sync_skills.REPO_SKILLS / 'qa-scope')
+        self.assertEqual(sources['100x'], sync_skills.X100_SKILLS / '100x')
+        self.assertEqual(sources['reverse-engineer-anything'], sync_skills.REA_SKILL)
+        self.assertEqual(sources['unslop-text'], sync_skills.UNSLOP_SKILL)
+
+    def test_rea_distribution_uses_the_integrated_cli_not_latest_upstream(self):
+        with temporary_directory() as root:
+            dest = pathlib.Path(root) / 'rea'
+            sync_skills.sync_single_skill(sync_skills.REA_SKILL, dest, target_name='codex', workbench_rea=True)
+            source = (sync_skills.REA_SKILL / 'SKILL.md').read_text(encoding='utf-8')
+            rendered = (dest / 'SKILL.md').read_text(encoding='utf-8')
+            self.assertIn('rea-agents@latest', source)
+            self.assertNotIn('rea-agents@latest', rendered)
+            self.assertIn('REA CLI built from the Agentic Workbench checkout', rendered)
+
     def test_render_and_dry_run_for_every_provider(self):
         with temporary_directory() as root:
             root = pathlib.Path(root)
