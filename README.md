@@ -1,202 +1,145 @@
-# Agentic Workbench
-
-> Catálogo canônico de skills e protocolos de engenharia de software para coding agents locais (**Google Antigravity**, **OpenAI Codex**, **OpenCode** e **Claude Code**).
-
-O Workbench reúne skills canônicas, o REA e o 100x para investigar, mapear, testar e executar trabalho de engenharia. Cada capacidade pode ser escolhida conforme o projeto e sua fronteira; o objetivo é uma suíte E2E adequada para cada projeto, com cobertura e incertezas explícitas.
-
-Os componentes mantêm seus próprios runtimes e requisitos. As skills compartilhadas ficam em `skills/`; suas cópias na distribuição do 100x são geradas e verificadas a partir dessa fonte. O procedimento para incorporar atualizações dos projetos oficiais está em [`upstreams/README.md`](upstreams/README.md).
-
----
-
-## Sumário Rápido
-
-1. [Início Rápido (Quickstart)](#1-início-rápido-quickstart)
-2. [Fluxos de Trabalho Recomendados](#2-fluxos-de-trabalho-recomendados)
-3. [Catálogo Canônico de Skills](#3-catálogo-canônico-de-skills)
-4. [Plugins e Ferramentas Complementares](#4-plugins-e-ferramentas-complementares)
-5. [Sincronização entre Coding Agents](#5-sincronização-entre-coding-agents)
-6. [Estrutura do Repositório e Documentação](#6-estrutura-do-repositório-e-documentação)
+<div align="center">
+  <a href="https://phone-harness.com?utm_source=github&utm_medium=readme&utm_campaign=header">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/phone-harness/media/main/phone-harness/logo-animated-dark.svg?v=6f742c0">
+      <img src="https://raw.githubusercontent.com/phone-harness/media/main/phone-harness/logo-animated.svg?v=6f742c0" alt="phone-harness" width="560">
+    </picture>
+  </a>
+  <br>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/phone-harness/media/main/phone-harness/tagline-dark.svg?v=6f742c0">
+    <img src="https://raw.githubusercontent.com/phone-harness/media/main/phone-harness/tagline.svg?v=6f742c0" width="600" height="48" alt="Let your agent use your phone.">
+  </picture>
+</div>
 
 ---
 
-## 1. Início Rápido (Quickstart)
-
-### Passo 1: Clone o repositório
-```bash
-git clone https://github.com/seu-usuario/agentic-workbench.git
-cd agentic-workbench
-```
-
-### Passo 2: Sincronize as skills para seus agentes instalados
-A distribuição para os diretórios locais dos agentes é intencional e controlada via `scripts/sync_skills.py`:
-
-```bash
-# Simulação segura (não altera arquivos)
-python scripts/sync_skills.py --dry-run
-
-# Sincronizar todas as skills para todos os 4 agentes locais
-python scripts/sync_skills.py
-
-# Ou sincronizar apenas para o seu agente em uso:
-python scripts/sync_skills.py --target antigravity   # ~/.gemini/config/skills
-python scripts/sync_skills.py --target codex         # ~/.codex/skills
-python scripts/sync_skills.py --target claude        # ~/.claude/skills
-python scripts/sync_skills.py --target opencode      # ~/.config/opencode/skills
-```
-
-### Passo 3: Use as skills diretamente nos agentes
-Uma vez sincronizadas, invoque as skills em qualquer projeto pelo nome ou objetivo no chat do seu agente.
-
-O sincronizador descobre também as skills do 100x, `unslop-text` e a skill de
-investigação do REA. Instalar suas instruções não instala os runtimes nem
-registra automaticamente o servidor MCP do REA. Para preparar o REA integrado,
-execute `npm ci --ignore-scripts` e `npm run build:cached` em `components/rea/`,
-com o Node.js exigido pelo componente. O 100x integrado possui instruções em
-[`components/100x/docs/install.md`](components/100x/docs/install.md).
-Atualize o REA integrado pelo procedimento de `upstreams/`, para preservar as
-adaptações do Workbench.
-As cinco dependências Git opcionais de `components/rea/third_party/` mantêm seus
-commits fixados como submódulos na `.gitmodules` raiz. Inicialize apenas as que
-forem necessárias para o trabalho; o build básico não as inicializa.
-
-Antes de distribuir mudanças nas skills compartilhadas, execute:
-
-```bash
-python scripts/sync_100x_skills.py
-node components/100x/scripts/build-claude-plugin.mjs
-python scripts/sync_100x_skills.py --check
-python scripts/check_upstreams.py
-python scripts/sync_rea_submodules.py --check
-```
+<p>
+  <a href="https://phone-harness.com/docs?utm_source=github&utm_medium=readme&utm_campaign=button-docs"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/phone-harness/media/main/phone-harness/button-docs-dark.svg?v=6f742c0"><img src="https://raw.githubusercontent.com/phone-harness/media/main/phone-harness/button-docs.svg?v=6f742c0" width="98" height="40" align="top" alt="Docs"></picture></a>
+  <a href="https://phone-harness.com/dashboard?utm_source=github&utm_medium=readme&utm_campaign=button-cloud"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/phone-harness/media/main/phone-harness/button-cloud-dark.svg?v=6f742c0"><img src="https://raw.githubusercontent.com/phone-harness/media/main/phone-harness/button-cloud.svg?v=6f742c0" width="104" height="40" align="top" alt="Phone Harness Cloud"></picture></a>
+  <a href="https://phone-harness.com/dashboard?utm_source=github&utm_medium=readme&utm_campaign=callout"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/phone-harness/media/main/phone-harness/callout-dark.svg?v=6f742c0"><img src="https://raw.githubusercontent.com/phone-harness/media/main/phone-harness/callout.svg?v=6f742c0" width="230" height="40" align="top" alt="Try your own cloud Android phone for free!"></picture></a>
+  <a href="https://discord.gg/7FwGsjvjS"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/phone-harness/media/main/phone-harness/icon-discord-dark.svg?v=6f742c0"><img src="https://raw.githubusercontent.com/phone-harness/media/main/phone-harness/icon-discord.svg?v=6f742c0" width="32" height="40" align="right" alt="Discord"></picture></a><a href="https://www.linkedin.com/company/phone-harness"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/phone-harness/media/main/phone-harness/icon-linkedin-dark.svg?v=6f742c0"><img src="https://raw.githubusercontent.com/phone-harness/media/main/phone-harness/icon-linkedin.svg?v=6f742c0" width="32" height="40" align="right" alt="LinkedIn"></picture></a><a href="https://github.com/phone-harness/phone-harness"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/phone-harness/media/main/phone-harness/icon-github-dark.svg?v=6f742c0"><img src="https://raw.githubusercontent.com/phone-harness/media/main/phone-harness/icon-github.svg?v=6f742c0" width="32" height="40" align="right" alt="GitHub"></picture></a><a href="https://x.com/phone_harness"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/phone-harness/media/main/phone-harness/icon-x-dark.svg?v=6f742c0"><img src="https://raw.githubusercontent.com/phone-harness/media/main/phone-harness/icon-x.svg?v=6f742c0" width="32" height="40" align="right" alt="X"></picture></a>
+</p>
 
 ---
 
-## 2. Fluxos de Trabalho Recomendados
+Enable Claude Code, Codex, or any agent to use your real phone. The agent can
+scroll, tap, type, and read your phone with no jailbreak, no Xcode, and nothing
+installed on the phone.
 
-### Construção e validação
+> **iPhone** through the Mac's iPhone Mirroring window <br/>
+> **Android** over adb from macOS, Linux or Windows <br/>
+> **Phone Harness Cloud** phone: an Android over adb, or an iPhone over HTTPS
 
-`new-scope` registra a especificação em `context.sqlite` e gera o resumo `SCOPE.md`. Sua projeção versionada é publicada para execução como `tasks.json`. `qa-scope plan` registra obrigações de evidência em `qa.json` e também pode usar um escopo independente quando não há banco do New Scope. Reconcilie as obrigações e as revisões antes da execução.
+```
+  ● agent: wants to open Weather
+  │
+  ● find_text("Weather") → (400, 468)
+  │
+  ● tap(400, 468) → reads the screen → forecast is up
+  ✓ done
+```
 
-`execute-scope` executa as tarefas na working tree, começa pelos testes unitários em RED e só então implementa em GREEN. Também executa as verificações planejadas para produzir evidências. Quando houver contrato de QA, `qa-scope check` julga a evidência vinculada ao candidato e registra o veredito.
+Try [Phone Harness Cloud](https://phone-harness.com/dashboard?utm_source=github&utm_medium=readme&utm_campaign=cloud) → Hosted iPhones and Androids with stealth, real numbers, 2FA, and unlimited devices
 
-### Pesquisa Aprofundada e Meta-Engenharia
-*Para investigar tópicos complexos ou criar/auditar novas skills.*
+Get started by sending the [setup prompt](https://phone-harness.com?utm_source=github&utm_medium=readme&utm_campaign=setup-prompt) to your
+coding agent.
+
+## Demo
+
+**Task:** "Buy me a Waymo to Delah Coffee from my current location."
+
+<img src="https://raw.githubusercontent.com/phone-harness/media/main/phone-harness/demo-waymo.gif?v=6f742c0" width="100%" alt="An agent orders a Waymo to Delah Coffee on a real iPhone through phone-harness">
+
+## Setup
+
+For the CLI, send this setup prompt to your agent (Claude Code, Codex, Grok Bot, and more):
 
 ```text
-[researcher]     ──► decompõe tópicos em shards macro/micro e consolida em docs/research/
-[skill-creator]  ──► cria, audita e otimiza skills com economia de tokens e prompt caching
+Install or upgrade phone-harness to the latest stable version with uv using Python 3.12, register the skill from `phone-harness skill`, then read https://github.com/phone-harness/phone-harness/blob/main/onboarding.md and walk me through it. Follow https://github.com/phone-harness/phone-harness/blob/main/install.md if setup or connection fails.
 ```
 
----
+The agent installs the CLI, asks which phone to use, and walks you through the steps that need your hands. What each phone needs:
 
-## 3. Catálogo Canônico de Skills
+| Phone | Needs |
+| --- | --- |
+| **iPhone** | macOS 15+, iPhone Mirroring paired to an iOS 18+ iPhone, Accessibility and Screen Recording permission |
+| **Android** | adb and USB debugging, on macOS, Linux or Windows |
+| **Cloud Android / iPhone** | [Phone Harness Cloud](https://phone-harness.com/dashboard?utm_source=github&utm_medium=readme&utm_campaign=setup-table) account; cloud Android also needs adb |
 
-Todas as skills ficam isoladas em `skills/<nome>/` e contêm sua especificação canônica em `SKILL.md`.
+`phone-harness doctor` checks the setup. Full details: [install.md](install.md) and [setup/](setup/).
 
-### 🛠️ Engenharia Core & TDD
-| Skill | Papel |
-|---|---|
-| [`the-grumpy-tech-lead`](skills/the-grumpy-tech-lead/SKILL.md) | Revisor socrático; audita vazamentos de recursos, queries N+1, contratos e integridade de design. |
-| [`project-memory`](skills/project-memory/SKILL.md) | Mantém a memória documental em `docs/` (`.digest.md`, `.graph.json`, ADRs). |
-| [`new-scope`](skills/new-scope/SKILL.md) | Planeja a alteração em SQLite, gera o resumo e projeta tarefas para o Execute Scope. |
-| [`qa-scope`](skills/qa-scope/SKILL.md) | Define as obrigações de evidência em `plan` e avalia o candidato em `check`. |
-| [`journey-verifier`](skills/journey-verifier/SKILL.md) | Gera um repositório E2E separado, executa a jornada contra o alvo real e registra efeitos observados por canais independentes. |
-| [`execute-scope`](skills/execute-scope/SKILL.md) | Implementa mudanças, cria verificações e executa procedimentos existentes, incluindo E2E. |
+**MCP:** add `https://mcp.phone-harness.com/mcp` to any MCP client ([setup](https://github.com/phone-harness/mcp)). Cloud Android and iPhone only for now.
 
-### 💡 Produto, Design & Pesquisa
-| Skill | Papel |
-|---|---|
-| [`brainstorming`](skills/brainstorming/SKILL.md) | Exploração conceitual, restrições e alternativas antes da escrita de código. |
-| [`experiment-design`](skills/experiment-design/SKILL.md) | Desenha experimentos para apoiar decisões e interpreta as evidências de comparações. |
-| [`pbb-design`](skills/pbb-design/SKILL.md) | Product Backlog Building; alinhamento de problemas, expectativas, personas e PBIs. |
-| [`read-ui-prototype`](skills/read-ui-prototype/SKILL.md) | Extrai especificações semânticas e acessíveis a partir de protótipos de tela e imagens. |
-| [`researcher`](skills/researcher/SKILL.md) | Orquestração de pesquisa profunda em árvore macro-to-micro com síntese em `docs/research/`. |
-| [`prompt-generator`](skills/prompt-generator/SKILL.md) | Geração estruturada de meta-prompts, personas e instruções de sistema para LLMs. |
-| [`skill-creator`](skills/skill-creator/SKILL.md) | Criação, auditoria e otimização de novas skills com padrões rigorosos de token economy. |
+**Hermes Agent:** `hermes plugins install phone-harness/phone-harness/integrations/hermes`. See [integrations/hermes](integrations/hermes/README.md).
 
-### 🧭 Navegação, Mentoria & Delegação CLI
-| Skill | Papel |
-|---|---|
-| [`codebase-memory`](skills/codebase-memory/SKILL.md) | Exploração estrutural do código via Knowledge Graph (AST) com o servidor MCP. |
-| [`project-mapper`](skills/project-mapper/SKILL.md) | Agentes investigam o repositório e publicam descobertas em JSON livre, com relações e evidências por trecho. A consulta em SQLite permite localizar uma descoberta, abri-la e seguir suas ligações. |
-| [`contextual-mentorship`](skills/contextual-mentorship/SKILL.md) | Sessões de mentoria técnica guiada, reflexão e aprendizado colaborativo. |
-| [`outcome-delegation`](skills/outcome-delegation/SKILL.md) | Briefs verificáveis para delegação e avaliação de resultados contra o contrato original. |
-| [`ask-antigravity`](skills/ask-antigravity/SKILL.md) | Delega tarefas e revisões para a CLI local do Google Antigravity (`agy`). |
-| [`ask-codex`](skills/ask-codex/SKILL.md) | Delega tarefas e revisões isoladas para a CLI local do OpenAI Codex. |
-| [`ask-opencode`](skills/ask-opencode/SKILL.md) | Delega tarefas e pareceres técnicos para a CLI local do OpenCode. |
-| [`ask-claude`](skills/ask-claude/SKILL.md) | Delega tarefas, consultas e revisões para a CLI local do Anthropic Claude. |
+**OpenClaw:** `openclaw plugins install clawhub:phone-harness`. See [integrations/openclaw](integrations/openclaw/README.md).
 
----
-
-## 4. Plugins e Ferramentas Complementares
-
-| Ferramenta / Plugin | Benefício Principal |
-|---|---|
-| **Caveman** | Elimina cerimônia e conversa fiada; foca em respostas técnicas diretas e economiza tokens de saída. |
-| **Ponytail** | Filosofia *Lazy Senior Dev*: resolve problemas com a menor alteração segura possível (YAGNI estrito). |
-| **Codebase Memory MCP** | Grafo AST para consultas estruturais (`search_graph`, `trace_path`), dispensando buscas cegas via grep. |
-| **Open Graph MCP** | Governança de concorrência e mudanças com changesets e locks transacionais entre agentes. |
-| **RTK (Rust Token Killer)** | Comprime saídas ruidosas de terminal (`git diff`, builds, logs) antes de consumirem a janela de contexto. |
-
----
-
-## 5. Sincronização entre Coding Agents
-
-O script [`scripts/sync_skills.py`](scripts/sync_skills.py) gerencia a distribuição das skills:
+## Usage
 
 ```bash
-# Sincronizar apenas uma skill específica
-python scripts/sync_skills.py --skill new-scope
-
-# Sincronizar uma skill para um único agente
-python scripts/sync_skills.py --skill execute-scope --target codex
-
-# Limpeza e higienização de arquivos residuais
-python scripts/sync_skills.py --dry-run
+phone-harness <<'PY'
+open_app("Notes")
+tap_text("New Note")
+type_text("hello from the harness")
+print([o["text"] for o in screen()][:10])
+PY
 ```
 
-- **Espelhamento Limpo:** Remove arquivos órfãos nos diretórios de destino via `shutil.rmtree` + `shutil.copytree`.
-- **Purga de Skills Obsoletas:** Remove automaticamente pastas antigas descontinuadas.
-- **Nomes renomeados:** Após inspecionar `python scripts/sync_skills.py --dry-run --prune-renamed`, use `--prune-renamed` para remover as instalações antigas de `blueprint`, `quality-gate` e `forge` correspondentes às skills sincronizadas. Sem essa opção elas são preservadas e sinalizadas.
+Helpers are pre-imported; [helpers.py](src/phone_harness/helpers.py) has the full list. The agent saves its own helpers in `~/.phone-harness/agent-workspace`.
 
----
+## Phone Harness Cloud
 
-## 6. Estrutura do Repositório e Documentação
+No phone on your desk, or need more than one? [Phone Harness Cloud](https://phone-harness.com/dashboard?utm_source=github&utm_medium=readme&utm_campaign=cloud-section) hosts them for you:
 
-```text
-agentic-workbench/
-├── components/                     # REA e 100x integrados
-├── upstreams/                      # Origens, versões e atualização
-├── docs/                           # Documentação e memória do repositório
-│   ├── .digest.md                  # Orientação de leitura rápida para IAs (< 60 linhas)
-│   ├── .graph.json                 # Grafo de relacionamentos entre documentos
-│   ├── README.md                   # Índice geral navegável da documentação
-│   └── adr/
-│       ├── ARCHITECTURE.md         # Arquitetura modular e regras de dependência
-│       ├── TESTS.md                # Protocolo de testes e validações
-├── scripts/
-│   ├── cleanup.ps1 / cleanup.sh    # Scripts de higienização do workspace
-│   └── sync_skills.py              # Sincronizador canônico para os 4 coding agents
-├── skills/                         # Catálogo de skills autocontidas
-├── AGENTS.md                       # Regras operacionais para Antigravity, Codex e OpenCode
-├── CLAUDE.md                       # Regras operacionais específicas para Claude Code
-└── README.md                       # Este documento
+- **Android phones** on demand: a fresh one per session, or a saved phone that keeps its apps and logins.
+- **Dedicated real iPhones**, driven over HTTPS from any OS.
+- **A live view** of the phone in your browser while the agent works.
+
+```bash
+phone-harness cloud login            # once: approve in your browser
+phone-harness cloud ls               # phones on the account, and any live session
+phone-harness cloud start            # cloud.phone if set, else a temporary Android; 15 min (--for 90s, 15m)
+phone-harness cloud start ios        # the account's iPhone, when only one is listed
+phone-harness <<'PY'
+print(screenshot())
+PY
+phone-harness cloud stop             # ends the session; a saved Android is written back
 ```
 
-### Comandos de Validação da Documentação
-```powershell
-# Regenerar o grafo de documentos
-python skills/project-memory/scripts/generate_docs_graph.py docs
+The same helpers drive a cloud phone: an Android over adb, an iPhone over HTTPS. `cloud start` takes a phone's name or id from `cloud ls`, or `ios` / `android`; with none it starts a temporary Android. `phone-harness cloud` lists every command.
 
-# Validar conformidade de ontologia e links
-python skills/project-memory/scripts/validate_ontology.py docs
+No cloud iPhone on the account yet, or need more of them? Reserve them with a $20 per phone refundable deposit. The command prints a quote, which is the authoritative figure, and a Stripe Checkout link. You pay in your browser, and that payment is what holds your place in the queue, which is in the order deposits were paid; the CLI never pays for you.
+
+```bash
+phone-harness cloud reserve --type iphone --plan monthly --qty 2 \
+  --use-case "Testing our app on real iPhones" --open
+phone-harness cloud reservations             # status, place in the queue, deposit, when it was paid
+phone-harness cloud reservations cancel ID   # leave the queue; the deposit still held goes back to the card that paid
 ```
 
-### Execute Scope em modo direto ou planejado
+`--type` is `iphone` or `iphone-esim`, and `--plan` is `monthly` or `annual`. Reservations are for iPhones only (with or without eSIM). Cloud Android emulators are on the $20 plan and are not reserved. The plan starts when a phone is handed over; the deposit comes off its first bill and is then no longer refundable. An account can have five unpaid reservations an hour, and cancelling one does not free a place.
 
-- **Direto.** A Execute Scope pode implementar uma mudança, criar uma verificação ou executar um cenário existente. Após a inspeção somente leitura, apresenta na sessão a ação, o alvo, as pré-condições, os efeitos previstos e a verificação antes da primeira escrita ou de uma execução com efeitos. RED → GREEN se aplica a mudanças de comportamento do produto. Esse modo dispensa os três contratos.
-- **Planejado.** Indique o plano ou o `change_id`. Em `docs/specs/<change_id>/`, `context.sqlite` guarda a especificação, `SCOPE.md` é seu resumo, `tasks.json` guarda a projeção, os estados e as evidências, e `qa.json` guarda as obrigações e os vereditos. Quando houver QA formal, use `qa-scope plan`, reconcilie as tarefas com `new-scope`, publique a projeção com `execute-scope` e avalie com `qa-scope check`. Contratos inválidos devem ser reconciliados antes da execução.
+## How it works
 
-Para E2E, a Execute Scope segue o runbook e reutiliza o runner do projeto. Confere o ambiente e a versão servida, executa o cenário e registra as observações ou os bloqueios. No modo planejado, associa cada `evidence_check` de `tasks.json` às obrigações de `qa.json.contract` e registra a evidência por obrigação e candidato, incluindo falhas observadas. Uma suíte verde com observações faltantes deixa uma lacuna. O veredito cabe a `qa-scope check`. Todas as skills consultam o grafo do Project Mapper quando disponível para tarefas de projeto e usam `docs/` quando o mapa não estiver disponível ou estiver incompleto.
+Every phone sits behind the same helpers, so a script written for one runs on the others.
 
-Os scripts `contract.py` acompanham as skills e validam as gravações. A revisão de QA identifica o conteúdo de `qa.json.contract`. Registrar um veredito preserva essa revisão.
+- **iPhone:** captures the iPhone Mirroring window, reads it with Apple's Vision OCR, and sends taps, swipes and typing as input events.
+- **Android:** adb for screenshots and input, the accessibility tree for text. USB or Wi-Fi.
+- **Cloud Android:** the same as Android, over adb to a hosted phone.
+- **Cloud iPhone:** ops over HTTPS.
+
+`phone-harness config set platform ios|android` picks the default phone. `phone-harness update` upgrades the CLI, and it prints one line when a new version is out (`PHONE_HARNESS_NO_UPDATE_CHECK=1` silences it).
+
+## Limits
+
+- Unlocking the iPhone pauses mirroring; a PIN-locked Android needs the user.
+- OCR sees text, not icons. Unlabeled controls need a screenshot and a
+  vision-capable model.
+- No multi-touch, no camera or Face ID flows. DRM video renders black.
+- Connecting the phone is always the user's job.
+
+## Sponsor
+
+phone-harness is free and maintained in my own time.
+[Sponsoring](https://github.com/sponsors/ShawnPana) keeps it that way.
