@@ -80,8 +80,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24.22.3'
+      - name: Use the REA package manager version
+        run: npm install --global npm@11.21.3 --ignore-scripts --no-audit --no-fund
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: npm run check:fast
+      - run: npm run metadata:check
       - name: Build REA artifacts
         run: npm run build:cached
       - name: Test investigation and analysis contracts
@@ -94,11 +97,26 @@ jobs:
           src/application/analysisView/AnalysisViewService.test.ts
           src/application/analysisView/EvidenceJsonView.test.ts
           src/application/ReconstructionObligationLedger.authority.test.ts
+          src/domain/analysisView/analysisViewErrors.test.ts
+          src/domain/analysisView/javascriptRoutesView.test.ts
+          src/domain/analysisView/recordedArrayView.test.ts
+          src/domain/evidenceSubject.test.ts
+          src/domain/xmlDocument.test.ts
+          src/application/McpClientRegistration.formats.test.ts
+          src/application/McpClientRegistration.layers.test.ts
+          src/application/McpRegistrationCatalog.test.ts
       - name: Test MCP boundaries
         run: >-
           npm run test:focused --
           tests/boundary/mcp/investigationGovernanceWorkflow.test.ts
           tests/boundary/mcp/analysisViewMcp.test.ts
+          tests/boundary/filesystem/codexClientPolicy.test.ts
+          tests/boundary/filesystem/antigravityProjectConfiguration.test.ts
+          tests/boundary/cli/mcpAddClientPolicy.test.ts
+          tests/acceptance/setup/codexToolPolicySetup.test.ts
+          tests/acceptance/setup/registrationOwnershipSetup.test.ts
+          tests/acceptance/kubernetesAuditLogCli.test.ts
+          tests/acceptance/artifactReaderLimitsCli.test.ts
       - name: Verify REA evidence handoff
         working-directory: .
         run: |

@@ -94,6 +94,31 @@ make them visible to `git submodule`; initialize a required dependency explicitl
 with its `components/rea/third_party/...` path after reviewing its source and
 terms. The basic REA build does not require initializing them.
 
+## REA
+
+The `rea-agents-7.0.0` tag resolves to
+`fc6867c5145d81031fe7637a56b75e4b720f20c9`, advancing the previous integrated
+baseline `21cfc809bc9465b4c39d0f14874bdbbd58159f44` by 66 commits. The release's
+1,900-commit summary starts at published 6.10.1; much of it was already in the
+Workbench baseline. Compare these exact commits before attributing new behavior.
+This update preserves the 28-file local customization layer, including
+investigation/governance and evidence handoff, while reconciling changed upstream
+registration and analysis-view contracts. The focused integration review leaves
+`reviewed: null`.
+
+The [REA integration guide](../docs/adr/guides/REA-INTEGRATION.md) records runtime
+selection, delivery contracts, setup changes and provider limits. Dependency
+versions, Node/npm requirements and optional gitlinks are unchanged in this
+delta. Build and select the integrated source; `rea update` or
+`npx rea-agents@latest` can select a different package and do not update this
+subtree. Incorporating source does not run client setup or modify agent profiles.
+
+Keep local investigation, governance, analysis views and the Journey Verifier
+handoff in the verification scope. Exercise the changed setup ownership/policy,
+XML/ZIP bounds and offline Kubernetes audit reader with isolated fixtures.
+Record executed results on the PR; these checks do not validate a native provider,
+live Kubernetes access, or every supported client/platform.
+
 ## Phone Harness
 
 The requested `correriadev/phone-harness` fork and official

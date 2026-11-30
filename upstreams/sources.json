@@ -7,7 +7,7 @@
       "ref": "refs/heads/main",
       "prefix": "components/rea",
       "method": "subtree-squash",
-      "integrated": "21cfc809bc9465b4c39d0f14874bdbbd58159f44",
+      "integrated": "fc6867c5145d81031fe7637a56b75e4b720f20c9",
       "reviewed": null,
       "previous_fork": "https://github.com/correriadev/rea.git",
       "previous_fork_commit": "2653aa7c8246b5c20841ad5a043f6dc426ed5603",

@@ -9,13 +9,15 @@ edges:
     target: "adr:tests"
   - relation: references
     target: "adr:phone-harness"
-updated: 2026-11-29
+  - relation: references
+    target: "adr:rea-integration"
+updated: 2026-11-30
 ---
 # Project Architecture
 
 ## OVERVIEW
 
-Modular Workbench architecture. Canonical skills are self-contained capability packages; REA, 100x and Phone Harness are integrated components updated from recorded official baselines. Select integration by task and target rather than enforcing a universal journey.
+Canonical skills are self-contained packages; REA, 100x and Phone Harness are integrated components updated from recorded official baselines. Select capabilities by task and target.
 
 ## FOLDER STRUCTURE
 
@@ -43,7 +45,7 @@ agentic-workbench/
 - **Product & Discovery Skills**: Problem framing, experiment design, backlog refinement, meta-prompt generation, and UI prototype parsing (`brainstorming`, `experiment-design`, `pbb-design`, `prompt-generator`, `read-ui-prototype`).
 - **Navigation, Mentorship & Delegation**: Repository mapping, AST graph discovery, contextual reasoning, outcome briefs, decision sparring, and CLI delegation wrappers (`project-mapper`, `codebase-memory`, `contextual-mentorship`, `outcome-delegation`, `decision-sparring`, `ask-antigravity`, `ask-codex`, `ask-opencode`).
 - **Operational Infrastructure**: Cleanup and intentional skill distribution (`scripts/sync_skills.py`, `scripts/cleanup.ps1`, `scripts/cleanup.sh`).
-- **Integrated Components**: REA, 100x and Phone Harness retain their own runtimes and tests. Workbench adapters and generated package copies connect canonical skills to them; `upstreams/sources.json` records official baselines. The stdlib Phone Harness launcher starts its separately installed runtime; skill distribution does not copy that component.
+- **Integrated Components**: REA, 100x and Phone Harness own their runtimes and tests; `upstreams/sources.json` records baselines. REA 7.0.0 preserves local investigation/governance and evidence handoff. Skill distribution installs instructions, not runtimes or MCP registrations; select the integrated source explicitly.
 
 ## DEPENDENCY RULES
 
@@ -128,4 +130,5 @@ import external_orchestrator                     # FORBIDDEN: provider-agnostic 
 
 - [**README.md**](../README.md): Main documentation index.
 - [**TESTS.md**](./TESTS.md): Testing strategies and commands.
-- [**PHONE-HARNESS.md**](guides/PHONE-HARNESS.md): Mobile adapter ownership, runtime setup, validation and deferred limitations.
+- [**REA-INTEGRATION.md**](guides/REA-INTEGRATION.md): Release baseline, source selection and evidence contracts.
+- [**PHONE-HARNESS.md**](guides/PHONE-HARNESS.md): Mobile runtime, adapter ownership and validation limits.

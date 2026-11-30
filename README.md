@@ -50,7 +50,7 @@ python scripts/sync_skills.py --target opencode      # ~/.config/opencode/skills
 
 Invoque as skills pelo nome ou objetivo. A sincronização inclui skills do 100x, `unslop-text`, a investigação do REA e a adaptação canônica `phone-harness`; não instala runtimes nem registra o MCP do REA.
 
-- **REA:** em `components/rea/`, use o Node.js exigido pelo componente e execute `npm ci --ignore-scripts` e `npm run build:cached`. As cinco dependências opcionais em `third_party/` são submódulos fixados na `.gitmodules` raiz; inicialize apenas as necessárias. O build básico não as inicializa.
+- **REA 7.0.0:** em `components/rea/`, use o Node.js exigido pelo componente e execute `npm ci --ignore-scripts` e `npm run build:cached`. O [guia de integração](docs/adr/guides/REA-INTEGRATION.md) define seleção da CLI, contratos de evidência, atualização e limites de validação.
 - **100x:** siga [`components/100x/docs/install.md`](components/100x/docs/install.md).
 - **Phone Harness:** instale o fonte integrado em um ambiente Python isolado e use o launcher do Workbench. O [guia de integração](docs/adr/guides/PHONE-HARNESS.md) cobre instalação, Android/iPhone local, cloud, seleção do alvo e limitações. A distribuição da skill não copia o componente nem conecta um telefone.
 
@@ -165,7 +165,7 @@ agentic-workbench/
 ├── components/       # REA, 100x e Phone Harness
 ├── upstreams/        # Origens, versões e atualização
 ├── docs/             # Índice README, digest e grafo de documentos
-│   └── adr/          # ARCHITECTURE, TESTS e guides/PHONE-HARNESS.md
+│   └── adr/          # Arquitetura, testes e guias de integração
 ├── scripts/          # cleanup.ps1, cleanup.sh e sincronizadores
 ├── skills/           # Skills canônicas autocontidas
 ├── AGENTS.md         # Regras para os agentes

@@ -7,7 +7,7 @@ tags: [testing, unit-tests, validation, scripts]
 edges:
   - relation: references
     target: "adr:architecture"
-updated: 2026-11-29
+updated: 2026-11-30
 ---
 # Testing Protocol
 
@@ -42,6 +42,18 @@ cross-component workflows. `python scripts/check_upstreams.py` verifies recorded
 subtree baselines, and `python scripts/sync_100x_skills.py --check` detects drift
 from canonical skills. Report skipped browser, provider, platform and environment
 checks explicitly; simulated dependencies do not prove a real provider.
+
+For REA, build the integrated source with its pinned Node/npm requirements.
+Run `npm run check:fast`, `npm run metadata:check`, `npm run build:cached` and
+the affected `test:local`/`test:focused` files from `components/rea/`.
+The [REA guide](guides/REA-INTEGRATION.md) defines the 7.0.0 compatibility scope:
+local investigation/governance, analysis-view failures, client registration,
+artifact bounds and offline Kubernetes audit parsing. Run
+`python -m unittest discover -s tests -p 'test_rea_handoff.py' -v` from the root
+after building; a missing runtime skips that test and does not verify handoff.
+Use isolated client homes for setup tests. PROHIBITED: Treating a source build
+or fixture suite as proof of real native-provider, client-account or platform
+operation. Record actual commands, results and unverified environments on the PR.
 
 Phone Harness's upstream tests expect a standalone Git checkout. The component
 runner exports the committed subtree to a temporary checkout, excludes untracked
@@ -116,4 +128,5 @@ For E2E, reuse the project runner and runbook. Verify the running candidate and 
 
 - [**README.md**](../README.md): Main documentation index.
 - [**ARCHITECTURE.md**](./ARCHITECTURE.md): System architecture and patterns.
+- [**REA-INTEGRATION.md**](guides/REA-INTEGRATION.md): REA compatibility checks and provider evidence limits.
 - [**PHONE-HARNESS.md**](guides/PHONE-HARNESS.md): Mobile setup, component checks and evidence boundaries.
