@@ -1,6 +1,6 @@
 # Upstream integration
 
-Agentic Workbench is the source of future local work. REA and 100x live in
+Agentic Workbench is the source of future local work. REA, 100x and Phone Harness live in
 `components/` as Git subtrees, initialized from their official sources; local
 features were committed after those baselines. `sources.json` records the last
 integrated and reviewed official commits, previous forks and reconciliation
@@ -11,8 +11,8 @@ the integrated baseline and its focused tests do not establish such an audit.
 Subtree update commits carry ancestry and `git-subtree-*` metadata required for
 later updates. Merge PRs that add or update a subtree with a merge commit or a
 history-preserving fast-forward; do not squash or rebase those PRs. In
-particular, preserve both subtree histories when merging the initial Workbench
-integration. After merging, run `python scripts/check_upstreams.py` on the
+particular, preserve every subtree's history when integrating a component.
+After merging, run `python scripts/check_upstreams.py` on the
 resulting branch before treating the integration as complete. If that check
 fails, reconstruct the subtree history from a known good branch before the next
 update; do not invent or advance the recorded baseline to silence the check.
@@ -93,3 +93,29 @@ REA's five optional Git dependencies remain pinned gitlinks. Their root entries
 make them visible to `git submodule`; initialize a required dependency explicitly
 with its `components/rea/third_party/...` path after reviewing its source and
 terms. The basic REA build does not require initializing them.
+
+## Phone Harness
+
+The requested `correriadev/phone-harness` fork and official
+`phone-harness/phone-harness` source share the initial integrated commit
+`f5096606b10eb757d03467944bccd82f8aba385f`. The full source is preserved in
+`components/phone-harness/`; `sources.json` records the fork as provenance and
+the official repository as the update source. A focused source review does not
+change `reviewed: null` into a complete upstream-change audit.
+
+Workbench owns `skills/phone-harness/` and its launcher; the component's
+`SKILL.md` remains an upstream API reference. Existing skill discovery distributes
+the canonical adapter without copying the vendor source to agent directories.
+When updating, compare runtime APIs, CLI argument routing, workspace defaults,
+telemetry and update behavior against the adapter, its tests and the
+[integration guide](../docs/adr/guides/PHONE-HARNESS.md). Keep runtime fixes and
+Workbench adaptation separate. Use the subtree procedure above; the launcher
+rejects upstream's `update` command, and installing the latest PyPI package is
+not an integration update.
+
+Run `python -m unittest discover -s tests -p 'test_phone_harness_adapter.py'`
+from the Workbench root, then the component's simulated Python suite and
+standalone OpenClaw module tests as documented in the guide. The CI job uses
+Python 3.12 and Node 24.22.3 on Linux. Neither these checks nor the source import
+create a cloud account or demonstrate operation on a physical phone; report
+platform and live-provider checks separately.

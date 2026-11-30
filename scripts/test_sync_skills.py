@@ -109,6 +109,19 @@ class SyncSkillsTests(unittest.TestCase):
         self.assertEqual(sources['reverse-engineer-anything'], sync_skills.REA_SKILL)
         self.assertEqual(sources['unslop-text'], sync_skills.UNSLOP_SKILL)
 
+    def test_phone_harness_distributes_the_canonical_adapter_without_the_component(self):
+        source = sync_skills.get_skill_sources()['phone-harness']
+        self.assertEqual(source, sync_skills.REPO_SKILLS / 'phone-harness')
+        with temporary_directory() as root:
+            destination = pathlib.Path(root) / 'phone-harness'
+            sync_skills.sync_single_skill(source, destination, target_name='codex')
+            self.assertEqual((destination / 'SKILL.md').read_bytes(),
+                             (source / 'SKILL.md').read_bytes())
+            launcher = pathlib.Path('scripts/run_phone_harness.py')
+            self.assertEqual((destination / launcher).read_bytes(), (source / launcher).read_bytes())
+            self.assertFalse((destination / 'src').exists())
+            self.assertFalse((destination / 'pyproject.toml').exists())
+
     def test_rea_distribution_uses_the_integrated_cli_not_latest_upstream(self):
         with temporary_directory() as root:
             dest = pathlib.Path(root) / 'rea'
