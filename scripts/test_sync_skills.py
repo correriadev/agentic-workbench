@@ -102,35 +102,47 @@ class SyncSkillsTests(unittest.TestCase):
     def test_discovery(self):
         self.assertIn("ask-claude", sync_skills.get_available_skills())
 
-    def test_components_are_discoverable_without_shadowing_canonical_skills(self):
-        sources = sync_skills.get_skill_sources()
-        self.assertEqual(sources['qa-scope'], sync_skills.REPO_SKILLS / 'qa-scope')
-        self.assertEqual(sources['100x'], sync_skills.X100_SKILLS / '100x')
-        self.assertEqual(sources['reverse-engineer-anything'], sync_skills.REA_SKILL)
-        self.assertEqual(sources['unslop-text'], sync_skills.UNSLOP_SKILL)
-
-    def test_phone_harness_distributes_the_canonical_adapter_without_the_component(self):
-        source = sync_skills.get_skill_sources()['phone-harness']
-        self.assertEqual(source, sync_skills.REPO_SKILLS / 'phone-harness')
+    def test_only_initialized_forks_supply_optional_skills(self):
         with temporary_directory() as root:
-            destination = pathlib.Path(root) / 'phone-harness'
-            sync_skills.sync_single_skill(source, destination, target_name='codex')
-            self.assertEqual((destination / 'SKILL.md').read_bytes(),
-                             (source / 'SKILL.md').read_bytes())
+            root = pathlib.Path(root)
+            x100 = root / '100x' / 'skills'
+            rea = root / 'rea' / 'reverse-engineer-anything'
+            unslop = root / '100x' / 'unslop-text'
+            phone = root / 'phone' / 'phone-harness'
+            for skill in (x100 / '100x', x100 / 'qa-scope', rea, unslop, phone):
+                skill.mkdir(parents=True)
+                (skill / 'SKILL.md').write_text(f'name: {skill.name}')
+            with patch.object(sync_skills, 'X100_SKILLS', x100), \
+                 patch.object(sync_skills, 'REA_SKILL', rea), \
+                 patch.object(sync_skills, 'UNSLOP_SKILL', unslop), \
+                 patch.object(sync_skills, 'PHONE_SKILL', phone):
+                core = sync_skills.get_skill_sources(())
+                for skill in ('100x', 'reverse-engineer-anything', 'unslop-text', 'phone-harness'):
+                    self.assertNotIn(skill, core)
+                sources = sync_skills.get_skill_sources({'100x', 'rea', 'phone-harness'})
+                self.assertEqual(sources['qa-scope'], sync_skills.REPO_SKILLS / 'qa-scope')
+                self.assertEqual(sources['100x'], x100 / '100x')
+                self.assertEqual(sources['reverse-engineer-anything'], rea)
+                self.assertEqual(sources['unslop-text'], unslop)
+                self.assertEqual(sources['phone-harness'], phone)
+
+    def test_optional_skill_can_be_copied_without_its_runtime(self):
+        with temporary_directory() as root:
+            root = pathlib.Path(root)
+            checkout = root / 'checkout'
+            source = checkout / 'skills' / 'phone-harness'
             launcher = pathlib.Path('scripts/run_phone_harness.py')
-            self.assertEqual((destination / launcher).read_bytes(), (source / launcher).read_bytes())
-            self.assertFalse((destination / 'src').exists())
-            self.assertFalse((destination / 'pyproject.toml').exists())
-
-    def test_rea_distribution_uses_the_integrated_cli_not_latest_upstream(self):
-        with temporary_directory() as root:
-            dest = pathlib.Path(root) / 'rea'
-            sync_skills.sync_single_skill(sync_skills.REA_SKILL, dest, target_name='codex', workbench_rea=True)
-            source = (sync_skills.REA_SKILL / 'SKILL.md').read_text(encoding='utf-8')
-            rendered = (dest / 'SKILL.md').read_text(encoding='utf-8')
-            self.assertIn('rea-agents@latest', source)
-            self.assertNotIn('rea-agents@latest', rendered)
-            self.assertIn('REA CLI built from the Agentic Workbench checkout', rendered)
+            (source / 'scripts').mkdir(parents=True)
+            (source / 'SKILL.md').write_bytes(b'Standalone skill')
+            (source / launcher).write_bytes(b'# Launcher')
+            (checkout / 'pyproject.toml').write_bytes(b'[project]')
+            (checkout / 'src').mkdir()
+            dest = root / 'agent' / 'phone-harness'
+            sync_skills.sync_single_skill(source, dest, target_name='codex')
+            self.assertEqual((dest / 'SKILL.md').read_bytes(), (source / 'SKILL.md').read_bytes())
+            self.assertEqual((dest / launcher).read_bytes(), (source / launcher).read_bytes())
+            self.assertFalse((dest / 'src').exists())
+            self.assertFalse((dest / 'pyproject.toml').exists())
 
     def test_render_and_dry_run_for_every_provider(self):
         with temporary_directory() as root:

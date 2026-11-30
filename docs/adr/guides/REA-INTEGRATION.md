@@ -15,7 +15,9 @@ updated: 2026-11-30
 
 ## OVERVIEW
 
-Run REA from `components/rea/` to retain Workbench investigation, governance and evidence handoff. Subtree updates, skill distribution and CLI/MCP configuration are separate operations.
+Run the pinned REA fork from `runtimes/rea/` for Workbench investigation,
+governance, and evidence handoff. The fork maintains its source and test suites.
+The Workbench validates the bundle passed to Journey Verifier.
 
 ## BASELINE AND OWNERSHIP
 
@@ -23,47 +25,55 @@ Run REA from `components/rea/` to retain Workbench investigation, governance and
 |---|---|
 | Official source | `morluto/rea` |
 | Release | `rea-agents-7.0.0` |
-| Integrated commit | `fc6867c5145d81031fe7637a56b75e4b720f20c9` |
-| Previous baseline | `21cfc809bc9465b4c39d0f14874bdbbd58159f44` |
-| Forward delta | 66 commits; previous baseline is an ancestor |
-| Review status | Focused integration review; `reviewed: null` |
+| Official release commit | `fc6867c5145d81031fe7637a56b75e4b720f20c9` |
+| Previous official baseline | `21cfc809bc9465b4c39d0f14874bdbbd58159f44` |
+| Forward delta | 66 commits from the previous official baseline |
+| Workbench source | [`correriadev/rea`](https://github.com/correriadev/rea) at the Git reference in `runtimes/rea` |
 
 The [release](https://github.com/morluto/rea/releases/tag/rea-agents-7.0.0) summarizes 1,900 commits since published 6.10.1; much was already integrated. The [actual delta](https://github.com/morluto/rea/compare/21cfc809bc9465b4c39d0f14874bdbbd58159f44...rea-agents-7.0.0) changes 319 files, with most added lines in the contribution manifest. Distinguish this delta from the full release and a complete audit.
 
-Preserve the 28-file local layer, including investigation/governance and evidence handoff. Upstream changed `analysisViewPageTooLarge` from `remediationAction` to `narrowing`; the local investigation view already uses `fixedCeilingConstraint` with `narrowing` and needed no migration. A refused page must preserve completed parent Evidence.
+The fork carries the 28-file local layer for investigation and governance. Upstream changed `analysisViewPageTooLarge` from `remediationAction` to `narrowing`; the local investigation view already uses `fixedCeilingConstraint` with `narrowing` and needed no migration. A refused page must preserve completed parent Evidence.
 
-REQUIRED: Keep official baselines in [sources.json](../../../upstreams/sources.json), preserve subtree history and follow the [update procedure](../../../upstreams/README.md). PROHIBITED: Replacing this component with a registry package or using `rea update` as the Workbench update mechanism.
+Land official updates and adaptations in the REA fork. Update the Workbench
+Git reference after validating the fork revision and evidence handoff.
+[Component update procedure](../../../upstreams/README.md)
 
 ## BUILD AND SELECT THE RUNTIME
 
-Use the [package requirements](../../../components/rea/package.json): Node.js `^22.23.4 || ^24.22.1 || >=26.12.1`, npm `11.21.3`; `.nvmrc` selects `24.22.1`. Dependency versions, these toolchain requirements and the five optional submodule gitlinks are unchanged from the previous baseline.
+Use the Node.js version in the fork's `.nvmrc` and the npm version in
+`package.json`. The REA 7.0.0 pin uses Node.js 24.22.1 and npm 11.21.3.
 
-CORRECT: From the Workbench root, install locked dependencies and build the component:
+From the Workbench root, initialize the REA fork and build it.
 
 ```bash
-cd components/rea
+git submodule update --init --depth 1 -- runtimes/rea
+cd runtimes/rea
 npm exec --yes --package=npm@11.21.3 -- npm ci --ignore-scripts --no-audit --no-fund
 npm exec --yes --package=npm@11.21.3 -- npm run build:cached
 node scripts/rea.mjs --version
 node scripts/rea.mjs --help
 ```
 
-The launcher requires compiled artifacts. The basic build does not initialize `third_party/`; initialize only needed submodules through their root `components/rea/third_party/...` paths after checking source and terms.
+The launcher uses compiled artifacts. If a provider needs a dependency under
+`third_party/`, initialize it by path inside the REA checkout. The fork manages
+its optional Git dependencies.
 
-From the Workbench root, invoke `node components/rea/scripts/rea.mjs`; append `mcp` for MCP stdio. Client registrations require absolute paths to the supported Node executable and this checkout's launcher, using the client's configuration schema. A bare `rea` on `PATH` may select another installation; a matching version does not prove source identity. Bind agent wrappers to this checkout.
+From the Workbench root, invoke `node runtimes/rea/scripts/rea.mjs`; append `mcp` for MCP stdio. Client registrations require absolute paths to the supported Node executable and this checkout's launcher, using the client's configuration schema. A bare `rea` on `PATH` may select another installation; a matching version does not prove source identity. Bind agent wrappers to this checkout.
 
 ## AGENT CONFIGURATION
 
-`scripts/sync_skills.py` discovers `components/rea/.agents/skills/reverse-engineer-anything/`. Its distributed copy selects the integrated CLI and removes the `rea-agents@latest` fallback. It installs neither runtime nor MCP registration. Inspect without modifying profiles:
+With the submodule initialized, `scripts/sync_skills.py` distributes the fork's
+`reverse-engineer-anything` skill. The skill selects the built fork for
+investigation and governance. Preview its distribution before changing agent profiles.
 
 ```bash
 # CORRECT: From the Workbench root
 python scripts/sync_skills.py --skill reverse-engineer-anything --target codex --dry-run --no-prune
 ```
 
-Source incorporation does not run `setup`, invoke `mcp add`, or change agent profiles. Configure clients intentionally. The delta improves Codex tool-policy preservation, Claude managed MCP policy, Antigravity project `.agents/mcp_config.json`, client precedence and registration ownership. Registrations pointing to another `rea-agents` install can be refreshed when ownership is identified; unresolved ownership remains unknown. Preserve user policy and the selected Workbench launcher.
+Configure client registrations as an explicit setup step. The delta improves Codex tool-policy preservation, Claude managed MCP policy, Antigravity project `.agents/mcp_config.json`, client precedence and registration ownership. Registrations pointing to another `rea-agents` install can be refreshed when ownership is identified; unresolved ownership remains unknown. Preserve user policy and the selected REA launcher.
 
-For Copilot in VS Code, select `copilot_cli` or `github-copilot`. The `vscode` and `vscode_local` choices identify the deprecated Local harness. Consult the component's [client configuration](../../../components/rea/docs/getting-started/client-configuration.md) before changing a registration; fixture coverage is not proof of an authenticated client session.
+For Copilot in VS Code, select `copilot_cli` or `github-copilot`. The `vscode` and `vscode_local` choices identify the deprecated Local harness. Consult the component's [client configuration](https://github.com/correriadev/rea/blob/main/docs/getting-started/client-configuration.md) before changing a registration; fixture coverage is not proof of an authenticated client session.
 
 ## DELIVERY CONTRACTS
 
@@ -78,7 +88,7 @@ These are major-release migration concerns for consumers coming from published 6
 | Analysis views | Distinguish completeness of the parent Evidence from completeness of a selected page/view. A page refusal can leave a complete parent available for narrower inspection. |
 | CLI spelling | Preserve documented spellings, including unchanged `--evidence_output`. Use kebab-case where specified; do not mechanically convert underscores or derive flags from JSON keys. |
 
-See [limits and recovery](../../../components/rea/docs/reference/limits-and-recovery.md), the [CLI reference](../../../components/rea/docs/getting-started/cli.md) and [view errors](../../../components/rea/src/domain/analysisView/analysisViewErrors.ts) for operation-specific behavior.
+See [limits and recovery](https://github.com/correriadev/rea/blob/main/docs/reference/limits-and-recovery.md), the [CLI reference](https://github.com/correriadev/rea/blob/main/docs/getting-started/cli.md) and [view errors](https://github.com/correriadev/rea/blob/main/src/domain/analysisView/analysisViewErrors.ts) for operation-specific behavior.
 
 ## CHANGES IN THIS DELTA
 
@@ -89,25 +99,29 @@ See [limits and recovery](../../../components/rea/docs/reference/limits-and-reco
 | Ghidra raw 8051 | Classic 8051 uses `8051:BE:16:default` for one image of at most 64 KiB in CODE space. Banked images, overlays and family variants are outside that contract. Windows Ghidra P0 does not admit 8051; there is no dedicated `verify:ghidra:8051` lane. |
 | Kuna | x86-64 PE/COFF input is admitted on Linux/macOS hosts. PE support does not add a Windows host. The selected `KUNA_SPECS`/`SLEIGHHOME` tree participates in profile/cache identity; changing it can require reopening analysis or rebuilding exports. Preserve prior artifacts. REA does not install Kuna. |
 
-Sources: [Kubernetes reader](../../../components/rea/src/artifacts/KubernetesAuditLogArtifactReader.ts), [raw binaries](../../../components/rea/docs/providers/raw-binary.md), [Kuna provider](../../../components/rea/docs/kuna-provider.md). Upstream reports real Kuna 1.1000 verification on macOS arm64; that does not validate the Workbench candidate or other platforms.
+See the [Kubernetes reader](https://github.com/correriadev/rea/blob/main/src/artifacts/KubernetesAuditLogArtifactReader.ts), [raw binaries](https://github.com/correriadev/rea/blob/main/docs/providers/raw-binary.md), [Kuna provider](https://github.com/correriadev/rea/blob/main/docs/kuna-provider.md). Upstream reports real Kuna 1.1000 verification on macOS arm64; that does not validate the Workbench candidate or other platforms.
 
 ## VERIFICATION AND LIMITS
 
-REQUIRED: Use the integrated build and pinned npm for local/focused suites. The [Workbench workflow](../../../.github/workflows/integration.yml) selects investigation/governance, analysis-view failures, registration, XML/ZIP and offline Kubernetes audit fixtures. Run `check:fast`, `metadata:check` and `build:cached` through the npm wrapper above. Use isolated client homes and `TURBO_TELEMETRY_DISABLED=1` / `DO_NOT_TRACK=1` for unattended checks.
+The Workbench workflow builds the pinned fork and checks its evidence handoff.
+Run investigation, governance, registration, and artifact-reader checks in the
+fork when changing the component. Use isolated client homes and set
+`TURBO_TELEMETRY_DISABLED=1` and `DO_NOT_TRACK=1` for unattended checks.
+[Workbench workflow](../../../.github/workflows/integration.yml)
 
-From the Workbench root, verify the real built CLI's evidence handoff:
+Verify the built CLI's evidence handoff from the Workbench root.
 
 ```bash
-test -f components/rea/dist/cli-runtime/cli.js
+test -f runtimes/rea/dist/cli-runtime/cli.js
 python -m unittest discover -s tests -p 'test_rea_handoff.py' -v
 python -m unittest discover -s scripts -p 'test_sync_skills.py'
 python scripts/check_upstreams.py
-python scripts/sync_rea_submodules.py --check
 ```
 
-The handoff fixture checks authenticated Evidence and a separate Journey Verifier suite without executing its static target. Missing runtime prerequisites cause a skip, which does not verify handoff. Record results on the PR against the tested candidate; these commands define scope, not passing results.
+The handoff fixture checks authenticated Evidence and a separate Journey Verifier suite without executing its static target. A missing build skips the fixture. Record the exact candidate and observed
+result when running it.
 
-Native Ghidra/Kuna execution, macOS/Windows behavior, authenticated agent clients, browser/device sessions and live cloud targets remain unvalidated by source inspection and isolated fixtures. Run their specific checks only in an identified suitable environment; report gaps explicitly. Retain `reviewed: null` until a complete upstream-change audit is recorded.
+Native Ghidra/Kuna execution, macOS/Windows behavior, authenticated agent clients, browser/device sessions and live cloud targets remain unvalidated by source inspection and isolated fixtures. Run their specific checks only in an identified suitable environment; report gaps explicitly.
 
 ## REFERENCES
 

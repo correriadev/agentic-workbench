@@ -1,17 +1,15 @@
-# BEGIN: workbench-rea-submodules
-[submodule "rea/third_party/binwalk"]
-	path = components/rea/third_party/binwalk
-	url = https://github.com/ReFirmLabs/binwalk.git
-[submodule "rea/third_party/ghidra-nativeaot"]
-	path = components/rea/third_party/ghidra-nativeaot
-	url = https://github.com/Washi1337/ghidra-nativeaot.git
-[submodule "rea/third_party/jadx-headless-mcp"]
-	path = components/rea/third_party/jadx-headless-mcp
-	url = https://github.com/1013503897/jadx-headless-mcp.git
-[submodule "rea/third_party/unblob"]
-	path = components/rea/third_party/unblob
-	url = https://github.com/onekey-sec/unblob.git
-[submodule "rea/third_party/wakaru"]
-	path = components/rea/third_party/wakaru
-	url = https://github.com/pionxzh/wakaru.git
-# END: workbench-rea-submodules
+[submodule "runtimes/rea"]
+	path = runtimes/rea
+	url = https://github.com/correriadev/rea.git
+	shallow = true
+	fetchRecurseSubmodules = false
+[submodule "runtimes/100x"]
+	path = runtimes/100x
+	url = https://github.com/correriadev/100x-engineer-skill.git
+	shallow = true
+	fetchRecurseSubmodules = false
+[submodule "runtimes/phone-harness"]
+	path = runtimes/phone-harness
+	url = https://github.com/correriadev/phone-harness.git
+	shallow = true
+	fetchRecurseSubmodules = false

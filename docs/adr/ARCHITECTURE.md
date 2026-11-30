@@ -17,15 +17,20 @@ updated: 2026-11-30
 
 ## OVERVIEW
 
-Canonical skills are self-contained packages; REA, 100x and Phone Harness are integrated components updated from recorded official baselines. Select capabilities by task and target.
+Workbench owns its canonical skills, engineering contracts, and integration
+checks. REA, 100x, and Phone Harness own their runtimes and tests in independent
+forks. Each folder in `components/` has one README on how its tool integrates
+with Workbench. Each path in `runtimes/` pins a fork revision. Initialize the
+runtime required by the task.
 
 ## FOLDER STRUCTURE
 
 <folder_structure>
 ```
 agentic-workbench/
-├── components/                   # Integrated REA, 100x and Phone Harness
-├── upstreams/                    # Official baseline registry and update procedure
+├── components/                   # One integration README per fork
+├── runtimes/                     # Optional Git references to REA, 100x and Phone Harness
+├── upstreams/                    # Upstream origins, forks, and update procedure
 ├── docs/                         # Repository memory, architecture decisions, and test protocol
 │   ├── adr/                      # Architectural Decision Records (ARCHITECTURE.md, TESTS.md)
 │   ├── .digest.md                # Rapid orientation digest for AI agents
@@ -45,7 +50,11 @@ agentic-workbench/
 - **Product & Discovery Skills**: Problem framing, experiment design, backlog refinement, meta-prompt generation, and UI prototype parsing (`brainstorming`, `experiment-design`, `pbb-design`, `prompt-generator`, `read-ui-prototype`).
 - **Navigation, Mentorship & Delegation**: Repository mapping, AST graph discovery, contextual reasoning, outcome briefs, decision sparring, and CLI delegation wrappers (`project-mapper`, `codebase-memory`, `contextual-mentorship`, `outcome-delegation`, `decision-sparring`, `ask-antigravity`, `ask-codex`, `ask-opencode`).
 - **Operational Infrastructure**: Cleanup and intentional skill distribution (`scripts/sync_skills.py`, `scripts/cleanup.ps1`, `scripts/cleanup.sh`).
-- **Integrated Components**: REA, 100x and Phone Harness own their runtimes and tests; `upstreams/sources.json` records baselines. REA 7.0.0 preserves local investigation/governance and evidence handoff. Skill distribution installs instructions, not runtimes or MCP registrations; select the integrated source explicitly.
+- **Component integration.** Workbench verifies REA evidence export to Journey
+  Verifier, the 100x distribution of the canonical skills, and the Phone
+  Harness launcher used by agent installations. The forks run their own
+  runtime checks. Skill distribution copies instructions and bundled
+  resources from initialized forks.
 
 ## DEPENDENCY RULES
 
@@ -73,7 +82,7 @@ REQUIRED: Any import violating these rules must fail CI verification via: `pytho
 | `new-scope` | Shared scope and construction planning | `skills/new-scope/` |
 | `execute-scope` | Map-aware RED-GREEN executor and candidate evidence producer | `skills/execute-scope/` |
 | `qa-scope` | Evidence planning (`plan`) and candidate assessment (`check`) | `skills/qa-scope/` |
-| `phone-harness` | Source-bound mobile launcher; [setup, target selection and limits](guides/PHONE-HARNESS.md) | `skills/phone-harness/`; `components/phone-harness/` |
+| `phone-harness` | Source-bound mobile launcher; [setup, target selection and limits](guides/PHONE-HARNESS.md) | `runtimes/phone-harness/skills/phone-harness/` when initialized |
 | `the-grumpy-tech-lead` | Socratic architectural review and systemic risk detection | `skills/the-grumpy-tech-lead/` |
 | `project-memory` | Architecture, test protocols, and graph index maintenance | `skills/project-memory/` |
 | `brainstorming` | Collaborative discovery and architectural trade-off analysis | `skills/brainstorming/` |
