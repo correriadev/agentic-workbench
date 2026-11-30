@@ -1,16 +1,16 @@
 # Agentic Workbench — Agent Instructions (`AGENTS.md`)
 
-Este repositório é a fonte oficial do conjunto de ferramentas de engenharia assistida por IA: skills canônicas (`skills/`), componentes integrados (`components/`) e contratos e documentação (`docs/`).
+Este repositório mantém as skills canônicas em `skills/`, os contratos em `docs/` e as verificações de integração. Os submódulos em `components/` apontam para revisões dos forks que mantêm os runtimes e seus testes.
 
 ## 1. Princípios de Operação
 
 - **Auto-suficiência das Skills:** Cada skill em `skills/<nome>/SKILL.md` deve ser auto-contida, leve, objetiva e independente de provedor. Não adicione dependências em orquestradores externos removidos nem metadados proprietários.
-- **Origem única:** Edite as quatro skills compartilhadas em `skills/`, nunca diretamente nas cópias geradas de `components/100x/skills/`. Após alterá-las, execute `python scripts/sync_100x_skills.py` e regenere o plugin; valide com `--check`.
+- **Origem única.** Edite as quatro skills compartilhadas em `skills/`. Gere as cópias com `python scripts/sync_100x_skills.py --checkout <clone-do-fork-100x>`, regenere o plugin no mesmo clone e valide com `--check`.
 - **Abrangência e evidência:** O ferramental deve apoiar projetos de qualquer tipo de dispositivo eletrônico. Cada projeto deve ter suíte E2E adequada à sua fronteira, sem afirmar cobertura não demonstrada. Análise de legado, migração e paridade são objetivos independentes; não os presuma como etapas obrigatoriamente ligadas.
-- **Atualizações externas:** Siga `upstreams/README.md` e `upstreams/sources.json`. Compare o último commit integrado com a origem oficial, preserve alterações locais, valide o componente e suas integrações, registre decisões e apresente um PR quando autorizado. Preserve o histórico dos subtrees com merge commit ou fast-forward; não use squash nem rebase no PR que os integra ou atualiza. Não resolva conflitos automaticamente escolhendo um lado.
-- **Dependências do REA:** Os gitlinks de `components/rea/third_party/` são registrados na `.gitmodules` raiz. Após mudanças no registro do REA, execute `python scripts/sync_rea_submodules.py` e valide com `--check`; inicialize dependências apenas quando necessárias.
-- **Instruções por componente:** Ao trabalhar em `components/rea/`, `components/100x/` ou `components/phone-harness/`, consulte suas instruções pertinentes. Políticas da tarefa e do usuário prevalecem; não transforme um fluxo específico de um componente em etapa obrigatória para todos os trabalhos.
-- **Phone Harness:** Use a skill canônica `skills/phone-harness/` e seu launcher para executar o fonte integrado. O [guia mobile](docs/adr/guides/PHONE-HARNESS.md) define instalação, alvo local/cloud e limites. A cópia upstream de `SKILL.md` é referência de API, não outra skill para distribuir. O launcher desativa telemetria e busca de updates apenas nos processos que inicia; atualizações seguem `upstreams/`. Mantenha estado e helpers fora do componente, selecione um telefone/sessão por processo e não presuma validação em hardware a partir dos testes simulados.
+- **Atualizações externas.** Reconcilie alterações oficiais no fork correspondente. No Workbench, atualize a referência para o commit validado e teste o fluxo de integração. Consulte [o procedimento de atualização](upstreams/README.md).
+- **Dependências do REA.** O próprio fork mantém as referências das dependências opcionais. Inicialize no checkout do REA apenas as que o provedor selecionado exigir.
+- **Instruções por componente.** Consulte as instruções do fork correspondente antes de alterar o runtime ou executar sua suíte. Teste no Workbench as fronteiras entre ferramentas.
+- **Phone Harness.** Use a skill e o launcher do fork. Mantenha estado e helpers em diretórios externos ao checkout e identifique um telefone ou sessão por processo. O [guia mobile](docs/adr/guides/PHONE-HARNESS.md) cobre a seleção do alvo e as condições de validação.
 - **Contexto do Projeto:** Consulte `.project-mapper/graph.sqlite` com a CLI compatível em modo `--offline` quando disponível. Se o mapa ou a CLI estiver ausente, ilegível ou incompleto, siga `docs/README.md` e seu índice; consulte as fontes e os padrões relevantes em qualquer caso.
 - **Estilo e Postura (Plugins Terceiros):**
   - **Caveman:** Respostas diretas, sem cerimônia ou *fluff*, preservando toda substância técnica.
@@ -36,10 +36,9 @@ python skills/project-memory/scripts/generate_docs_graph.py docs
 # Validar ontologia e documentos em docs/
 python skills/project-memory/scripts/validate_ontology.py docs
 
-# Validar origens e cópias geradas
+# Validar referências Git e, quando 100x estiver inicializado, suas skills
 python scripts/check_upstreams.py
 python scripts/sync_100x_skills.py --check
-python scripts/sync_rea_submodules.py --check
 
 # Verificar a adaptação mobile sem aparelho ou conta cloud
 python -m unittest discover -s tests -p 'test_phone_harness_adapter.py'

@@ -50,7 +50,7 @@ def files_under(root):
     return result
 
 
-def stamp(text, version):
+def stamp(text, version, repository, author):
     match = re.match(r'\A---\r?\n([\s\S]*?)\r?\n---', text)
     if not match:
         raise ValueError('A skill has no frontmatter')
@@ -66,15 +66,18 @@ def stamp(text, version):
     if description is None:
         raise ValueError('A skill has no description')
     added = ['license: MIT', f'compatibility: {json.dumps(COMPATIBILITY)}', 'metadata:',
-             '  author: "correriadev"', f'  version: {json.dumps(str(version))}',
-             '  repository: "https://github.com/correriadev/agentic-workbench"']
+             f'  author: {json.dumps(author)}', f'  version: {json.dumps(str(version))}',
+             f'  repository: {json.dumps(repository)}']
     kept[description + 1:description + 1] = added
     return '---\n' + '\n'.join(kept) + '\n---' + text[match.end():]
 
 
-def expected_tree(root):
-    component = root / 'components/100x'
-    version = json.loads((component / 'package.json').read_text(encoding='utf-8'))['version']
+def expected_tree(root, component):
+    package = json.loads((component / 'package.json').read_text(encoding='utf-8'))
+    repository = package['repository']['url'].removeprefix('git+').removesuffix('.git')
+    match = re.fullmatch(r'https://github\.com/([^/]+)/100x-engineer-skill', repository)
+    if package['name'] != '100x-engineer-skill' or match is None:
+        raise ValueError(f'Expected a 100x fork checkout: {component}')
     result = {}
     for skill in SKILLS:
         for relative, source in files_under(root / 'skills' / skill).items():
@@ -87,19 +90,21 @@ def expected_tree(root):
                         raise ValueError(f'Expected one transformation in {skill}/{relative}: {old}')
                     content = content.replace(old, new)
                 if relative == 'SKILL.md':
-                    content = stamp(content, version)
+                    content = stamp(content, package['version'], repository, match[1])
                 data = content.encode('utf-8')
             result[f'{skill}/{relative}'] = (data, stat.S_IMODE(source.stat().st_mode))
     return result
 
 
-def sync(root, check):
+def sync(root, component, check):
     root = root.resolve(strict=True)
-    destination = root / 'components/100x/skills'
-    for parent in (root / 'components', root / 'components/100x', destination):
+    destination = component / 'skills'
+    for parent in (component, destination):
         if parent.is_symlink():
             raise ValueError(f'Generated skill destination traverses a symlink: {parent}')
-    expected = expected_tree(root)
+    if not (component / 'package.json').is_file():
+        raise ValueError('Run git submodule update --init -- components/100x or specify --checkout')
+    expected = expected_tree(root, component)
     actual = {}
     for skill in SKILLS:
         target = destination / skill
@@ -124,14 +129,17 @@ def sync(root, check):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--check', action='store_true', help='Report drift without writing')
+    parser.add_argument('--checkout', type=Path, help='Update or check the generated copies in a separate 100x checkout')
     parser.add_argument('--root', type=Path, default=ROOT, help=argparse.SUPPRESS)
     args = parser.parse_args()
+    check = args.check or args.checkout is None
+    component = args.checkout or args.root / 'components/100x'
     try:
-        changed = sync(args.root, args.check)
-    except (OSError, ValueError, KeyError, TypeError) as error:
+        changed = sync(args.root, component, check)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
         parser.exit(1, f'{error}\n')
-    print(f'{len(changed)} generated skill files ' + ('differ' if args.check else 'updated'))
-    if args.check and changed:
+    print(f'{len(changed)} generated skill files ' + ('differ' if check else 'updated'))
+    if check and changed:
         for path in changed:
             print(path)
         return 1

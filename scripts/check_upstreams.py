@@ -1,79 +1,104 @@
 #!/usr/bin/env python3
-"""Verify recorded subtree baselines; optionally check their remote heads."""
+"""Verify the component gitlinks and optionally compare them with fork heads."""
 import argparse
 import json
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 import re
 import subprocess
-import sys
 
 
 ROOT = Path(__file__).resolve().parents[1]
 OID = re.compile(r'[0-9a-f]{40}')
+GITHUB_REPO = re.compile(r'https://github\.com/[\w.-]+/[\w.-]+\.git')
 
 
 def git(root, *args):
-    result = subprocess.run(['git', '-C', str(root), *args], capture_output=True, text=True, timeout=45)
+    try:
+        result = subprocess.run(['git', '-C', str(root), *args], capture_output=True, text=True, timeout=45)
+    except subprocess.TimeoutExpired as error:
+        raise ValueError(f'Git {args[0]} timed out in {root}') from error
     if result.returncode:
-        raise ValueError(result.stderr.strip() or 'Git command failed')
+        raise ValueError(result.stderr.strip() or f'Git {args[0]} failed')
     return result.stdout
 
 
-def subtree_baseline(root, prefix):
-    messages = git(root, 'log', '--format=%B%x00', '--grep=^git-subtree-dir: ' + re.escape(prefix) + '$', 'HEAD')
-    for message in messages.split('\0'):
-        if f'git-subtree-dir: {prefix}' not in message.splitlines():
+def component_gitlinks(root):
+    pins = {}
+    for entry in git(root, 'ls-files', '--stage', '-z', '--', 'components').split('\0'):
+        if not entry:
             continue
-        for line in message.splitlines():
-            if line.startswith('git-subtree-split: '):
-                return line.removeprefix('git-subtree-split: ')
-    raise ValueError(f'No subtree history found for {prefix}')
+        metadata, path = entry.split('\t', 1)
+        mode, oid, stage = metadata.split()
+        if mode != '160000' or stage != '0' or not OID.fullmatch(oid):
+            raise ValueError(f'Expected one resolved gitlink for {path}')
+        pins[path] = oid
+    return pins
+
+
+def submodule_config(root):
+    if (root / '.gitmodules').is_symlink():
+        raise ValueError('.gitmodules must be a regular file')
+    modules = {}
+    entries = git(root, 'config', '--null', '--file', '.gitmodules', '--list').split('\0')
+    for entry in filter(None, entries):
+        key, _, value = entry.partition('\n')
+        if key in modules:
+            raise ValueError(f'Duplicate Git submodule setting: {key}')
+        modules[key] = value
+    return modules
 
 
 def check(root, online=False):
     root = root.resolve(strict=True)
     source = json.loads((root / 'upstreams/sources.json').read_text(encoding='utf-8'))
-    if source.get('version') != 1 or not isinstance(source.get('components'), list):
+    if source.get('version') != 2 or not source.get('components') or not isinstance(source['components'], list):
         raise ValueError('Invalid upstream source registry')
+    if (root / 'components').is_symlink():
+        raise ValueError('Component paths must be inside the Workbench checkout')
+
+    pins = component_gitlinks(root)
+    modules = {}
     results = []
-    seen_ids, seen_paths = set(), set()
     for item in source['components']:
-        name, prefix = item['id'], item['prefix']
-        path = PurePosixPath(prefix)
-        if (not isinstance(name, str) or not re.fullmatch(r'[a-z0-9-]+', name)
-                or not isinstance(prefix, str) or path.is_absolute() or path.as_posix() != prefix
-                or '..' in path.parts or len(path.parts) != 2 or path.parts[0] != 'components'
-                or item.get('method') != 'subtree-squash' or not OID.fullmatch(item.get('integrated', ''))
-                or (item.get('reviewed') is not None and not OID.fullmatch(item['reviewed']))
-                or not item.get('url', '').startswith('https://github.com/')
-                or not item.get('ref', '').startswith('refs/heads/') or name in seen_ids or prefix in seen_paths):
-            raise ValueError(f'Invalid upstream entry: {name!r}')
-        seen_ids.add(name)
-        seen_paths.add(prefix)
-        local = root.joinpath(*path.parts)
-        if local.is_symlink() or not local.is_dir():
-            raise ValueError(f'Component directory is unavailable or unsafe: {prefix}')
-        baseline = subtree_baseline(root, prefix)
-        if baseline != item['integrated']:
-            raise ValueError(f'{name}: recorded integrated commit differs from subtree history')
-        result = {'id': name, 'integrated': baseline, 'reviewed': item['reviewed'], 'status': 'verified'}
-        if online:
-            remote = git(root, 'ls-remote', item['url'], item['ref']).strip().split()
+        name, prefix, fork, ref = (item[key] for key in ('id', 'prefix', 'fork', 'ref'))
+        if (not re.fullmatch(r'[a-z0-9-]+', name) or prefix != f'components/{name}'
+                or not GITHUB_REPO.fullmatch(fork) or not GITHUB_REPO.fullmatch(item['url'])
+                or not ref.startswith('refs/heads/') or prefix not in pins):
+            raise ValueError(f'Invalid component entry or missing gitlink: {name!r}')
+        pin = pins.pop(prefix)
+        settings = {'path': prefix, 'url': fork, 'shallow': 'true', 'fetchrecursesubmodules': 'false'}
+        modules.update({f'submodule.{prefix}.{key}': value for key, value in settings.items()})
+
+        local = root / prefix
+        if local.is_symlink():
+            raise ValueError(f'Unsafe component path: {prefix}')
+        initialized = (local / '.git').exists()
+        if initialized:
+            if git(local, 'rev-parse', 'HEAD').strip() != pin:
+                raise ValueError(f'{prefix} differs from the pinned commit {pin}; run git submodule update --init -- {prefix}')
+            if git(local, 'status', '--porcelain', '--untracked-files=no', '--ignore-submodules=all').strip():
+                raise ValueError(f'{prefix} has local changes; use a separate fork checkout to edit it')
+        results.append({'id': name, 'pin': pin, 'fork': fork, 'initialized': initialized, 'status': 'verified'})
+    if pins or submodule_config(root) != modules:
+        raise ValueError('Component gitlinks, .gitmodules and upstreams/sources.json must agree')
+
+    if online:
+        for item, result in zip(source['components'], results):
+            remote = git(root, 'ls-remote', item['fork'], item['ref']).strip().split()
             if len(remote) != 2 or not OID.fullmatch(remote[0]) or remote[1] != item['ref']:
-                raise ValueError(f'{name}: remote ref could not be verified')
-            result.update(remote=remote[0], status='current' if remote[0] == baseline else 'changed')
-        results.append(result)
+                raise ValueError(f"{item['id']}: fork ref could not be verified")
+            result.update(remote=remote[0], status='current' if remote[0] == result['pin'] else 'changed')
     return results
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--online', action='store_true', help='Compare each official remote ref')
+    parser.add_argument('--online', action='store_true', help='Compare each fork head with the pinned commit')
     parser.add_argument('--root', type=Path, default=ROOT, help=argparse.SUPPRESS)
     args = parser.parse_args()
     try:
         print(json.dumps(check(args.root, args.online), indent=2))
-    except (OSError, ValueError, KeyError, TypeError, subprocess.TimeoutExpired) as error:
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
         parser.exit(1, f'{error}\n')
 
 

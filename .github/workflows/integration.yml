@@ -14,41 +14,26 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24.22.3'
-      - name: Verify upstream and generated skill ownership
+      - name: Verify component pins and core skill distribution
         run: |
           python scripts/check_upstreams.py
-          python scripts/sync_100x_skills.py --check
-          python scripts/sync_rea_submodules.py --check
-          node components/100x/scripts/build-claude-plugin.mjs --check
-      - name: Test Workbench contracts and distribution
+          python scripts/sync_skills.py --dry-run --no-prune
+      - name: Test Workbench contracts
         run: |
           python -m unittest discover -s tests
           python -m unittest discover -s scripts -p 'test_sync_skills.py'
+          python -m unittest discover -s skills/project-mapper/tests
           python -m unittest discover -s skills/qa-scope/tests
           python -m unittest discover -s skills/new-scope/tests
           python -m unittest discover -s skills/execute-scope/tests
           python -m unittest discover -s skills/journey-verifier/tests
           python skills/project-memory/scripts/validate_ontology.py docs
-      - name: Test 100x
-        working-directory: components/100x
-        run: |
-          node bin/100x.mjs validate --prose
-          node scripts/check-distribution.mjs
-          npm run test:fast
 
-  phone-harness:
+  100x:
     runs-on: ubuntu-latest
-    env:
-      PHONE_HARNESS_TELEMETRY: '0'
-      PHONE_HARNESS_NO_UPDATE_CHECK: '1'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -57,68 +42,56 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24.22.3'
-      - name: Install the integrated phone runtime
-        run: python -m pip install ./components/phone-harness
-      - name: Test Workbench source selection and launcher behavior
-        run: python -m unittest discover -s tests -p 'test_phone_harness_adapter.py' -v
-      - name: Test phone CLI and simulated backends
-        run: python scripts/test_phone_harness.py
-      - name: Test standalone OpenClaw execution and approval modules
-        working-directory: components/phone-harness/integrations/openclaw
-        run: node --test src/approval.test.ts src/phone-exec.test.ts
+      - name: Fetch the pinned 100x fork
+        run: git submodule update --init --depth 1 -- components/100x
+      - name: Verify canonical skills and the packed CLI
+        run: |
+          python scripts/check_upstreams.py
+          python scripts/sync_100x_skills.py --check
+          node components/100x/scripts/build-claude-plugin.mjs --check
+          python -m unittest discover -s tests -p 'test_packaged_100x.py' -v
+
+  phone-harness:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install the pinned Phone Harness fork
+        run: |
+          git submodule update --init --depth 1 -- components/phone-harness
+          python scripts/check_upstreams.py
+          python -m pip install ./components/phone-harness
+      - name: Verify distribution and the relocated mobile launcher
+        run: |
+          python scripts/sync_skills.py --skill phone-harness --target codex --dry-run --no-prune
+          python -m unittest discover -s tests -p 'test_phone_harness_adapter.py' -v
 
   rea:
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: components/rea
     env:
       TURBO_TELEMETRY_DISABLED: '1'
       DO_NOT_TRACK: '1'
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
       - uses: actions/setup-node@v4
         with:
           node-version: '24.22.3'
-      - name: Use the REA package manager version
-        run: npm install --global npm@11.21.3 --ignore-scripts --no-audit --no-fund
-      - run: npm ci --ignore-scripts --no-audit --no-fund
-      - run: npm run check:fast
-      - run: npm run metadata:check
-      - name: Build REA artifacts
-        run: npm run build:cached
-      - name: Test investigation and analysis contracts
-        run: >-
-          npm run test:local --
-          src/domain/investigationGraph.test.ts
-          src/domain/behaviorGovernance.test.ts
-          src/domain/analysisView/investigationGraphView.test.ts
-          src/application/investigation/InvestigationGraphService.test.ts
-          src/application/analysisView/AnalysisViewService.test.ts
-          src/application/analysisView/EvidenceJsonView.test.ts
-          src/application/ReconstructionObligationLedger.authority.test.ts
-          src/domain/analysisView/analysisViewErrors.test.ts
-          src/domain/analysisView/javascriptRoutesView.test.ts
-          src/domain/analysisView/recordedArrayView.test.ts
-          src/domain/evidenceSubject.test.ts
-          src/domain/xmlDocument.test.ts
-          src/application/McpClientRegistration.formats.test.ts
-          src/application/McpClientRegistration.layers.test.ts
-          src/application/McpRegistrationCatalog.test.ts
-      - name: Test MCP boundaries
-        run: >-
-          npm run test:focused --
-          tests/boundary/mcp/investigationGovernanceWorkflow.test.ts
-          tests/boundary/mcp/analysisViewMcp.test.ts
-          tests/boundary/filesystem/codexClientPolicy.test.ts
-          tests/boundary/filesystem/antigravityProjectConfiguration.test.ts
-          tests/boundary/cli/mcpAddClientPolicy.test.ts
-          tests/acceptance/setup/codexToolPolicySetup.test.ts
-          tests/acceptance/setup/registrationOwnershipSetup.test.ts
-          tests/acceptance/kubernetesAuditLogCli.test.ts
-          tests/acceptance/artifactReaderLimitsCli.test.ts
-      - name: Verify REA evidence handoff
-        working-directory: .
+      - name: Fetch the pinned REA fork
+        run: |
+          git submodule update --init --depth 1 -- components/rea
+          python scripts/check_upstreams.py
+      - name: Build the fork CLI
+        working-directory: components/rea
+        run: |
+          npm exec --yes --package=npm@11.21.3 -- npm ci --ignore-scripts --no-audit --no-fund
+          npm exec --yes --package=npm@11.21.3 -- npm run build:cached
+      - name: Verify the evidence handoff to Journey Verifier
         run: |
           test -f components/rea/dist/cli-runtime/cli.js
+          python scripts/sync_skills.py --skill reverse-engineer-anything --target codex --dry-run --no-prune
           python -m unittest discover -s tests -p 'test_rea_handoff.py' -v

@@ -14,11 +14,17 @@ import pathlib
 import shutil
 import sys
 
+if __package__:
+    from .check_upstreams import check
+else:
+    from check_upstreams import check
+
 ROOT_DIR = pathlib.Path(__file__).resolve().parents[1]
 REPO_SKILLS = ROOT_DIR / "skills"
 X100_SKILLS = ROOT_DIR / "components" / "100x" / "skills"
 REA_SKILL = ROOT_DIR / "components" / "rea" / ".agents" / "skills" / "reverse-engineer-anything"
 UNSLOP_SKILL = ROOT_DIR / "components" / "100x" / "vendor" / "unslop-text"
+PHONE_SKILL = ROOT_DIR / "components" / "phone-harness" / "skills" / "phone-harness"
 HOME = pathlib.Path.home()
 
 TARGETS = {
@@ -101,8 +107,13 @@ PROVIDER_POLICY_TOKENS = {
 }
 
 
-def get_skill_sources():
+def get_skill_sources(components=None):
+    if components is None:
+        components = set()
+        if (ROOT_DIR / '.git').exists():
+            components = {entry['id'] for entry in check(ROOT_DIR) if entry['initialized']}
     sources = {}
+
     def add(path):
         if not path.is_dir() or not (path / 'SKILL.md').is_file():
             return
@@ -112,12 +123,15 @@ def get_skill_sources():
     if REPO_SKILLS.is_dir():
         for path in sorted(REPO_SKILLS.iterdir()):
             add(path)
-    if X100_SKILLS.is_dir():
+    if '100x' in components:
         for path in sorted(X100_SKILLS.iterdir()):
             if path.name == '100x' or path.name.startswith('100x-'):
                 add(path)
-    add(REA_SKILL)
-    add(UNSLOP_SKILL)
+        add(UNSLOP_SKILL)
+    if 'rea' in components:
+        add(REA_SKILL)
+    if 'phone-harness' in components:
+        add(PHONE_SKILL)
     return sources
 
 
@@ -126,7 +140,7 @@ def get_available_skills():
 
 
 def sync_single_skill(src_dir: pathlib.Path, dst_dir: pathlib.Path, dry_run: bool = False,
-                      target_name: str = None, workbench_rea: bool = False):
+                      target_name: str = None):
     transformations = []
     for path in sorted(src_dir.rglob("*")):
         if path.is_file():
@@ -136,27 +150,11 @@ def sync_single_skill(src_dir: pathlib.Path, dst_dir: pathlib.Path, dry_run: boo
                     if target_name not in policies:
                         raise ValueError("A known target_name is required to render provider policy tokens")
                     transformations.append((path.relative_to(src_dir), token, policies[target_name].encode("utf-8")))
-    if workbench_rea:
-        path = src_dir / 'SKILL.md'
-        content = path.read_bytes()
-        old_command = b'npx -y rea-agents@latest analyze-javascript-application'
-        old_fallback = (b'Prefer an existing `rea` CLI. When none is installed and REA package acquisition\n'
-                        b'is within the authorized scope, use `npx -y rea-agents@latest` in its place from a\n'
-                        b'trusted directory outside the target project, with absolute target paths.')
-        new_fallback = (b'Use the REA CLI built from the Agentic Workbench checkout, with absolute target paths. '
-                        b'If unavailable, follow the Workbench component setup; do not substitute an upstream package. '
-                        b'Update this component through the Workbench upstream process, not `rea update`.')
-        for old, new in ((old_command, b'rea analyze-javascript-application'), (old_fallback, new_fallback)):
-            if content.count(old) != 1:
-                raise ValueError('REA skill fallback changed; reconcile it before synchronization')
-            transformations.append((path.relative_to(src_dir), old, new))
 
     existed = dst_dir.exists()
     action = "Substituir (mirror)" if existed else "Criar"
     if transformations:
         names = {t[1].decode() for t in transformations if t[1] in PROVIDER_POLICY_TOKENS}
-        if workbench_rea:
-            names.add('REA Workbench runtime')
         token_names = ", ".join(sorted(names))
         files_str = ", ".join(sorted({str(t[0]) for t in transformations}))
         action += f"; transformar {token_names} -> {target_name} em {files_str}"
@@ -185,8 +183,10 @@ def main():
         parser.error("--no-prune e --prune-renamed não podem ser usados juntos")
 
     try:
-        sources = get_skill_sources()
-    except ValueError as error:
+        sources = get_skill_sources(()) if args.skill else get_skill_sources()
+        if args.skill and args.skill not in sources:
+            sources = get_skill_sources()
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
         print(f'Erro: {error}', file=sys.stderr)
         sys.exit(1)
     available_skills = sorted(sources)
@@ -196,6 +196,13 @@ def main():
 
     if args.skill:
         if args.skill not in available_skills:
+            component = {'reverse-engineer-anything': 'rea', 'phone-harness': 'phone-harness',
+                         'unslop-text': '100x'}.get(args.skill)
+            if args.skill == '100x' or args.skill.startswith('100x-'):
+                component = '100x'
+            if component:
+                print(f"Para disponibilizar a skill, execute git submodule update --init -- components/{component}.",
+                      file=sys.stderr)
             print(f"Erro: Skill '{args.skill}' não encontrada no repositório. Disponíveis:", file=sys.stderr)
             for s in available_skills:
                 print(f"  - {s}", file=sys.stderr)
@@ -229,8 +236,7 @@ def main():
         for skill_name in skills_to_sync:
             src = sources[skill_name]
             dst = target_dir / skill_name
-            action = sync_single_skill(src, dst, dry_run=args.dry_run, target_name=target_name,
-                                       workbench_rea=src == REA_SKILL)
+            action = sync_single_skill(src, dst, dry_run=args.dry_run, target_name=target_name)
             prefix = "[PLAN] " if args.dry_run else "[OK]   "
             print(f"   {prefix}{action}: {skill_name}")
 

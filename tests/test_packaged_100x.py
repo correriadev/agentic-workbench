@@ -12,7 +12,8 @@ ROOT = Path(__file__).resolve().parents[1]
 COMPONENT = ROOT / 'components/100x'
 
 
-@unittest.skipUnless(shutil.which('npm') and shutil.which('node'), 'Node.js and npm are required')
+@unittest.skipUnless((COMPONENT / 'package.json').is_file() and shutil.which('npm') and shutil.which('node'),
+                     'Initialize 100x and install Node.js and npm')
 class Packaged100x(unittest.TestCase):
     def test_packed_cli_uses_its_bundled_qa_and_tracks_source_identity(self):
         with tempfile.TemporaryDirectory() as temporary:

@@ -20,8 +20,8 @@ Repository verification strategy combining structural ontology validation, graph
 | Type | Command | Description |
 |------|---------|-------------|
 | Unit | `powershell -File skills/ask-antigravity/scripts/Test-Invoke-Antigravity.ps1` | Runs offline contract tests for the Antigravity delegation wrapper |
-| Unit | `python -m unittest discover -s tests -p 'test_phone_harness_*.py'` | Checks source selection, privacy, root/interpreter resolution, stdio, temporary-checkout runner and failure paths |
-| Component | `python scripts/test_phone_harness.py` | With the prepared runtime interpreter, runs unchanged upstream Python tests in a temporary Git checkout |
+| Unit | `python -m unittest discover -s tests` | Checks Workbench contracts, component pins, and skill generation. Runs boundary tests when prerequisites are present. |
+| Integration | `python -m unittest discover -s tests -p 'test_phone_harness_adapter.py' -v` | Checks that the relocated skill reaches the pinned fork. |
 | Integration | `python skills/project-memory/scripts/generate_docs_graph.py docs` | Generates and verifies integrity of the documentation relation graph |
 | E2E | `python scripts/sync_skills.py --dry-run` | Validates skill mirroring plans across all 4 coding agent targets |
 | Coverage | `python skills/project-memory/scripts/validate_ontology.py docs` | Validates document frontmatter, node references, and structural schemas |
@@ -37,33 +37,21 @@ REQUIRED: Maintain the following minimum coverage levels:
 | CLI Delegation Wrappers | 100% | All offline argument parsing, mode switching, and error paths verified |
 | Repository Synchronization | 100% | Clean dry-run execution across Antigravity, Codex, OpenCode, and Claude |
 
-For integrated components, run the affected component's focused checks plus
-cross-component workflows. `python scripts/check_upstreams.py` verifies recorded
-subtree baselines, and `python scripts/sync_100x_skills.py --check` detects drift
-from canonical skills. Report skipped browser, provider, platform and environment
-checks explicitly; simulated dependencies do not prove a real provider.
+The core CI job tests the Workbench in a shallow checkout. The pin checker
+verifies the index and fork registry before downloading components.
+Each integration job initializes only its selected fork and checks one
+boundary:
 
-For REA, build the integrated source with its pinned Node/npm requirements.
-Run `npm run check:fast`, `npm run metadata:check`, `npm run build:cached` and
-the affected `test:local`/`test:focused` files from `components/rea/`.
-The [REA guide](guides/REA-INTEGRATION.md) defines the 7.0.0 compatibility scope:
-local investigation/governance, analysis-view failures, client registration,
-artifact bounds and offline Kubernetes audit parsing. Run
-`python -m unittest discover -s tests -p 'test_rea_handoff.py' -v` from the root
-after building; a missing runtime skips that test and does not verify handoff.
-Use isolated client homes for setup tests. PROHIBITED: Treating a source build
-or fixture suite as proof of real native-provider, client-account or platform
-operation. Record actual commands, results and unverified environments on the PR.
+| Component | Workbench check |
+|---|---|
+| REA | Build the pinned CLI and run `test_rea_handoff.py` against the Journey Verifier initializer. See the [REA guide](guides/REA-INTEGRATION.md). |
+| 100x | Verify the copies of canonical skills and the generated plugin, then run `test_packaged_100x.py` against the packed CLI. |
+| Phone Harness | Install the pinned fork, preview the skill sync, and run `test_phone_harness_adapter.py`. See the [mobile guide](guides/PHONE-HARNESS.md). |
 
-Phone Harness's upstream tests expect a standalone Git checkout. The component
-runner exports the committed subtree to a temporary checkout, excludes untracked
-files and rejects tracked uncommitted changes; commit the component candidate first.
-Workbench adapter tests separately exercise the real subtree layout, including
-installed-skill relocation and refusal of missing source or bare updater use.
-See the [mobile guide](guides/PHONE-HARNESS.md) for setup, Node module tests and
-platform limits. Upstream's opt-in reservation fixture uses local phone-cloud,
-Postgres and fake Stripe, not a real provider/device. Physical-device/cloud
-journeys require separate evidence from an identified target.
+Run each fork's own suites in that fork when its implementation changes. Check
+the prerequisites when validating a boundary so a skip is visible. Report
+real-device, native-provider, and authenticated-client evidence separately
+when those environments are part of the requested coverage.
 
 ## MOCK MATRIX
 
@@ -72,7 +60,7 @@ journeys require separate evidence from an identified target.
 | CLI Executables (`agy`, `codex`, `opencode`) | In-memory function stub (`global:agy`) | Headless dry-run CLI invocation | Direct production execution in test suites |
 | Filesystem Paths | Temporary test directories (`tempfile`) | Real workspace paths with validation | Arbitrary external directories |
 | Documentation State | Isolated temporary Markdown fixtures | Real `docs/` repository tree | Uncommitted candidate files during validation |
-| Phone Harness | Temporary source trees, fake ADB/transport and subprocess fixtures | Committed upstream source in a temporary Git checkout; real Workbench launcher layout | Physical-device/cloud evidence claimed from simulated results |
+| Phone Harness | Fork-local fake ADB/transport fixtures | Relocated skill invoking the pinned fork's helper reference | Physical-device or cloud outcome in a real journey |
 
 ## NEGATIVE ORACLES & ANTI-PATTERNS
 
@@ -115,7 +103,8 @@ For E2E, reuse the project runner and runbook. Verify the running candidate and 
 - **Assertions:** Built-in PowerShell `Assert`, Python `self.assertEqual` / custom validators
 - **Mocks/Stubs:** In-memory PowerShell function mock (`global:agy`), Python `tempfile.TemporaryDirectory`
 - **Coverage:** Deterministic validation scripts (`validate_ontology.py`, `generate_docs_graph.py`)
-- **CI Integration:** [Workbench workflow](../../.github/workflows/integration.yml) plus local verification; Phone Harness uses Linux/Python 3.12/Node 24.22.3, simulated backends and standalone OpenClaw module tests.
+- The Workbench workflow runs core and integration checks on Linux.
+  [CI configuration](../../.github/workflows/integration.yml)
 
 ## TROUBLESHOOTING
 

@@ -2,9 +2,7 @@
 
 > Skills e protocolos de engenharia para **Google Antigravity**, **OpenAI Codex**, **OpenCode** e **Claude Code**.
 
-O Workbench reúne skills, REA, 100x e Phone Harness para investigar, mapear, testar e executar. Escolha capacidades conforme a fronteira do projeto; explicite cobertura E2E e incertezas.
-
-Os componentes mantêm runtimes próprios. Skills são canônicas em `skills/`; cópias compartilhadas do 100x são geradas dessa fonte. Atualizações oficiais seguem [`upstreams/README.md`](upstreams/README.md).
+O Workbench mantém as skills canônicas, os contratos de engenharia e os testes de integração. REA, 100x e Phone Harness mantêm seus runtimes e testes próprios em forks independentes. Use os submódulos quando precisar de uma revisão fixada para um fluxo do Workbench. [Como atualizar as referências](upstreams/README.md)
 
 ---
 
@@ -21,16 +19,16 @@ Os componentes mantêm runtimes próprios. Skills são canônicas em `skills/`; 
 
 ## 1. Início Rápido (Quickstart)
 
-### Passo 1: Clone o repositório
+### Passo 1. Clone o repositório
 
 ```bash
-git clone https://github.com/correriadev/agentic-workbench.git
+git clone --depth 1 https://github.com/correriadev/agentic-workbench.git
 cd agentic-workbench
 ```
 
-### Passo 2: Sincronize as skills para seus agentes instalados
+### Passo 2. Sincronize as skills para seus agentes instalados
 
-O sincronizador distribui instruções e scripts para os agentes locais:
+O sincronizador distribui instruções e scripts para os agentes locais.
 
 ```bash
 # Simulação segura (não altera arquivos)
@@ -46,23 +44,21 @@ python scripts/sync_skills.py --target claude        # ~/.claude/skills
 python scripts/sync_skills.py --target opencode      # ~/.config/opencode/skills
 ```
 
-### Passo 3: Use as skills diretamente nos agentes
+### Passo 3. Inicialize uma ferramenta quando precisar dela
 
-Invoque as skills pelo nome ou objetivo. A sincronização inclui skills do 100x, `unslop-text`, a investigação do REA e a adaptação canônica `phone-harness`; não instala runtimes nem registra o MCP do REA.
-
-- **REA 7.0.0:** em `components/rea/`, use o Node.js exigido pelo componente e execute `npm ci --ignore-scripts` e `npm run build:cached`. O [guia de integração](docs/adr/guides/REA-INTEGRATION.md) define seleção da CLI, contratos de evidência, atualização e limites de validação.
-- **100x:** siga [`components/100x/docs/install.md`](components/100x/docs/install.md).
-- **Phone Harness:** instale o fonte integrado em um ambiente Python isolado e use o launcher do Workbench. O [guia de integração](docs/adr/guides/PHONE-HARNESS.md) cobre instalação, Android/iPhone local, cloud, seleção do alvo e limitações. A distribuição da skill não copia o componente nem conecta um telefone.
-
-Antes de distribuir mudanças nas skills compartilhadas, execute:
+As skills canônicas já estão disponíveis. Para usar uma ferramenta externa, execute a linha correspondente.
 
 ```bash
-python scripts/sync_100x_skills.py
-node components/100x/scripts/build-claude-plugin.mjs
-python scripts/sync_100x_skills.py --check
-python scripts/check_upstreams.py
-python scripts/sync_rea_submodules.py --check
+git submodule update --init --depth 1 -- components/rea
+git submodule update --init --depth 1 -- components/100x
+git submodule update --init --depth 1 -- components/phone-harness
 ```
+
+O sincronizador inclui as skills dos forks inicializados. Prepare o runtime separadamente conforme a ferramenta escolhida.
+
+- **REA 7.0.0**. Build local, CLI/MCP e bundle de evidência. [Guia do REA](docs/adr/guides/REA-INTEGRATION.md)
+- **100x**. Instale o CLI a partir do submódulo ou de um clone independente do fork. [Instalação do 100x](https://github.com/correriadev/100x-engineer-skill/blob/main/docs/install.md#from-this-fork)
+- **Phone Harness**. Instale o ambiente Python e configure o launcher para o checkout escolhido. [Guia mobile](docs/adr/guides/PHONE-HARNESS.md)
 
 ---
 
@@ -96,7 +92,6 @@ Cada skill tem sua especificação em `skills/<nome>/SKILL.md`.
 | [`qa-scope`](skills/qa-scope/SKILL.md) | Define as obrigações de evidência em `plan` e avalia o candidato em `check`. |
 | [`journey-verifier`](skills/journey-verifier/SKILL.md) | Gera repo E2E separado, executa jornadas reais e observa efeitos por canais independentes. |
 | [`execute-scope`](skills/execute-scope/SKILL.md) | Implementa mudanças, cria verificações e executa procedimentos existentes, incluindo E2E. |
-| [`phone-harness`](skills/phone-harness/SKILL.md) | Opera Android/iPhone pelo componente integrado; produz observações para jornadas e verificações mobile. |
 
 ### 💡 Produto, Design & Pesquisa
 
@@ -129,6 +124,9 @@ Cada skill tem sua especificação em `skills/<nome>/SKILL.md`.
 
 | Ferramenta / Plugin | Benefício Principal |
 |---|---|
+| **REA** | Inspeção estática e bundles de evidência para o Journey Verifier. [Guia](docs/adr/guides/REA-INTEGRATION.md) |
+| **100x** | CLI e plugin Claude com a distribuição das quatro skills de engenharia. [Fork](https://github.com/correriadev/100x-engineer-skill) |
+| **Phone Harness** | Ações e observações em jornadas mobile. [Guia](docs/adr/guides/PHONE-HARNESS.md) |
 | **Caveman** | Respostas técnicas diretas e economia de tokens. |
 | **Ponytail** | Menor alteração segura que resolve o problema (YAGNI). |
 | **Codebase Memory MCP** | Consultas AST estruturais (`search_graph`, `trace_path`). |
@@ -154,7 +152,7 @@ python scripts/sync_skills.py --dry-run
 
 - **Espelhamento:** Substitui cópias de destino e remove arquivos órfãos e skills obsoletas.
 - **Nomes renomeados:** Inspecione `python scripts/sync_skills.py --dry-run --prune-renamed` antes de usar `--prune-renamed` para remover `blueprint`, `quality-gate` e `forge` correspondentes às skills sincronizadas. Sem essa opção, preserva e sinaliza as instalações antigas.
-- **Phone Harness:** sincroniza apenas `skills/phone-harness/`. Na cópia instalada, informe `--workbench` ou `AGENTIC_WORKBENCH_ROOT` para localizar o checkout que contém `components/phone-harness/`.
+- Para uma skill de um fork, inicialize o submódulo e sincronize pelo nome. Com a cópia instalada do Phone Harness, aponte `--checkout` ou `PHONE_HARNESS_CHECKOUT` para o checkout do fork.
 
 ---
 
@@ -162,8 +160,8 @@ python scripts/sync_skills.py --dry-run
 
 ```text
 agentic-workbench/
-├── components/       # REA, 100x e Phone Harness
-├── upstreams/        # Origens, versões e atualização
+├── components/       # Referências Git para os forks opcionais
+├── upstreams/        # Origens, forks e procedimento de atualização
 ├── docs/             # Índice README, digest e grafo de documentos
 │   └── adr/          # Arquitetura, testes e guias de integração
 ├── scripts/          # cleanup.ps1, cleanup.sh e sincronizadores
