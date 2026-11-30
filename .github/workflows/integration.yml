@@ -1,0 +1,99 @@
+name: Workbench integration
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  workbench:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify component pins and core skill distribution
+        run: |
+          python scripts/check_upstreams.py
+          python scripts/sync_skills.py --dry-run --no-prune
+      - name: Test Workbench contracts
+        run: |
+          python -m unittest discover -s tests
+          python -m unittest discover -s scripts -p 'test_sync_skills.py'
+          python -m unittest discover -s skills/project-mapper/tests
+          python -m unittest discover -s skills/qa-scope/tests
+          python -m unittest discover -s skills/new-scope/tests
+          python -m unittest discover -s skills/execute-scope/tests
+          python -m unittest discover -s skills/journey-verifier/tests
+          python skills/project-memory/scripts/validate_ontology.py docs
+
+  runtime-100x:
+    name: 100x
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.22.3'
+      - name: Fetch the pinned 100x fork
+        run: git submodule update --init --depth 1 -- runtimes/100x
+      - name: Verify the skill handoff and the packed CLI
+        run: |
+          python scripts/check_upstreams.py
+          python scripts/sync_100x_skills.py --check
+          node runtimes/100x/scripts/build-claude-plugin.mjs --check
+          python -m unittest discover -s runtimes/100x/skills/new-scope/tests -p 'test_execute_handoff.py' -v
+          python -m unittest discover -s tests -p 'test_packaged_100x.py' -v
+
+  phone-harness:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install the pinned Phone Harness fork
+        run: |
+          git submodule update --init --depth 1 -- runtimes/phone-harness
+          python scripts/check_upstreams.py
+          python -m pip install ./runtimes/phone-harness
+      - name: Verify distribution and the relocated mobile launcher
+        run: |
+          python scripts/sync_skills.py --skill phone-harness --target codex --dry-run --no-prune
+          python -m unittest discover -s tests -p 'test_phone_harness_adapter.py' -v
+
+  rea:
+    runs-on: ubuntu-latest
+    env:
+      TURBO_TELEMETRY_DISABLED: '1'
+      DO_NOT_TRACK: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.22.3'
+      - name: Fetch the pinned REA fork
+        run: |
+          git submodule update --init --depth 1 -- runtimes/rea
+          python scripts/check_upstreams.py
+      - name: Build the fork CLI
+        working-directory: runtimes/rea
+        run: |
+          npm exec --yes --package=npm@11.21.3 -- npm ci --ignore-scripts --no-audit --no-fund
+          npm exec --yes --package=npm@11.21.3 -- npm run build:cached
+      - name: Verify the evidence handoff to Journey Verifier
+        run: |
+          test -f runtimes/rea/dist/cli-runtime/cli.js
+          python scripts/sync_skills.py --skill reverse-engineer-anything --target codex --dry-run --no-prune
+          python -m unittest discover -s tests -p 'test_rea_handoff.py' -v

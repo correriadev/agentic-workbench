@@ -1,0 +1,15 @@
+[submodule "runtimes/rea"]
+	path = runtimes/rea
+	url = https://github.com/correriadev/rea.git
+	shallow = true
+	fetchRecurseSubmodules = false
+[submodule "runtimes/100x"]
+	path = runtimes/100x
+	url = https://github.com/correriadev/100x-engineer-skill.git
+	shallow = true
+	fetchRecurseSubmodules = false
+[submodule "runtimes/phone-harness"]
+	path = runtimes/phone-harness
+	url = https://github.com/correriadev/phone-harness.git
+	shallow = true
+	fetchRecurseSubmodules = false
