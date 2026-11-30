@@ -10,6 +10,7 @@ Index of project technical documentation for **Agentic Workbench**. Consult a pu
 | [**.graph.json**](./.graph.json) | Macro relation graph index for agent topology navigation and 1-hop routing. | **Mandatory** |
 | [**ARCHITECTURE.md**](./adr/ARCHITECTURE.md) | Architecture, folder organization, and code patterns for the project. | **Mandatory** |
 | [**TESTS.md**](./adr/TESTS.md) | Testing strategies, patterns, and execution commands. | **Mandatory** |
+| [**REA-INTEGRATION.md**](./adr/guides/REA-INTEGRATION.md) | REA integration, release updates, runtime selection and compatibility guide. | Optional |
 | [**PHONE-HARNESS.md**](./adr/guides/PHONE-HARNESS.md) | Mobile integration, runtime setup, ownership and validation guide. | Optional |
 | [**PROJECT-MAPPER-RESEARCH.md**](./adr/guides/PROJECT-MAPPER-RESEARCH.md) | Reverse-engineering research and falsification plan for the proposed standalone Project Mapper skill. | Optional |
 | [**PROJECT-MAPPER-REA.md**](./adr/guides/PROJECT-MAPPER-REA.md) | REA source, evidence, traversal and version comparison deep dive. | Optional |
