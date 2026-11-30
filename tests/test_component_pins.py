@@ -1,4 +1,4 @@
-"""Verify the Workbench checkout contains only pinned component references."""
+"""Verify the Workbench's integration guides and pinned runtime references."""
 import json
 from pathlib import Path
 import shutil
@@ -11,7 +11,8 @@ import unittest
 SCRIPT = Path(__file__).resolve().parents[1] / 'scripts' / 'check_upstreams.py'
 URL = 'https://github.com/example/phone-demo.git'
 FORK = 'https://github.com/correriadev/phone-demo.git'
-PREFIX = 'components/phone-demo'
+PREFIX = 'runtimes/phone-demo'
+GUIDE = 'components/phone-demo/README.md'
 PIN = 'a' * 40
 
 
@@ -34,6 +35,10 @@ class ComponentPins(unittest.TestCase):
         registry.write_text(json.dumps({'version': 2, 'components': [
             {'id': 'phone-demo', 'prefix': PREFIX, 'url': URL, 'fork': FORK, 'ref': 'refs/heads/main'}
         ]}), encoding='utf-8')
+        guide = self.root / GUIDE
+        guide.parent.mkdir(parents=True)
+        guide.write_text('# Phone demo\n', encoding='utf-8')
+        self.git(self.root, 'add', '--', GUIDE)
         self.stage_pin(PIN)
 
     def git(self, cwd, *args):
@@ -55,12 +60,18 @@ class ComponentPins(unittest.TestCase):
         self.assertFalse(result['initialized'])
         self.assertFalse((self.root / PREFIX).exists())
 
-    def test_copied_component_file_is_rejected(self):
-        copied = self.root / 'components/copied/runtime.py'
+    def test_copied_runtime_file_is_rejected(self):
+        copied = self.root / 'runtimes/copied/runtime.py'
         copied.parent.mkdir(parents=True)
         copied.write_text('pass\n', encoding='utf-8')
         self.git(self.root, 'add', '--', str(copied))
-        self.assertIn('Expected one resolved gitlink', self.run_check(ok=False).stderr)
+        self.assertIn('expected one resolved Git entry with mode 160000', self.run_check(ok=False).stderr)
+
+    def test_component_directory_only_accepts_its_readme(self):
+        extra = (self.root / GUIDE).with_name('extra.md')
+        extra.write_text('# Extra\n', encoding='utf-8')
+        self.git(self.root, 'add', '--', str(extra))
+        self.assertIn('exactly one README.md per registered fork', self.run_check(ok=False).stderr)
 
     def test_submodule_url_must_match_the_registered_fork(self):
         self.modules.write_text(self.modules.read_text().replace(FORK, URL), encoding='utf-8')

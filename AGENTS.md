@@ -1,6 +1,6 @@
 # Agentic Workbench — Agent Instructions (`AGENTS.md`)
 
-Este repositório mantém as skills canônicas em `skills/`, os contratos em `docs/` e as verificações de integração. Os submódulos em `components/` apontam para revisões dos forks que mantêm os runtimes e seus testes.
+Este repositório mantém as skills canônicas em `skills/`, os contratos em `docs/` e as verificações de integração. Cada pasta em `components/` tem um README sobre a integração com seu fork. Os submódulos em `runtimes/` apontam para as revisões dos forks que mantêm o código e seus testes.
 
 ## 1. Princípios de Operação
 

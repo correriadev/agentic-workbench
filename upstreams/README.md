@@ -4,11 +4,12 @@ Workbench owns the canonical skills, engineering contracts, skill distribution,
 and tests at the boundaries between tools. The REA, 100x, and Phone Harness forks
 own their runtimes, component-specific skills, and runtime test suites.
 
-The Git entry at each `components/<id>` path pins a specific fork commit.
+The Git entry at each `runtimes/<id>` path pins a specific fork commit.
 [`sources.json`](sources.json) records the original project, corresponding fork,
 and branch used for comparison. [`.gitmodules`](../.gitmodules) supplies the
 fork URLs for checkout. The default clone has the canonical skills and the
-three Git references. Initialize a component only for the workflow that uses it.
+three Git references. Each `components/<id>/README.md` explains its integration.
+Initialize a component only for the workflow that uses it.
 
 | Component | Fork | Workbench integration |
 |---|---|---|
@@ -24,7 +25,7 @@ python scripts/check_upstreams.py
 # Compare the references with current fork heads when online.
 python scripts/check_upstreams.py --online
 # Materialize just the selected fork at its recorded commit.
-git submodule update --init --depth 1 -- components/rea
+git submodule update --init --depth 1 -- runtimes/rea
 ```
 
 `changed` in the online check means the fork head differs from the pin.
@@ -50,10 +51,10 @@ The previous integration commits remain available in the repository history.
    The example below uses REA. Replace `<fork-commit>` with the verified SHA.
 
    ```bash
-   git submodule update --init --depth 1 -- components/rea
-   git -C components/rea fetch --depth 1 origin <fork-commit>
-   git -C components/rea checkout --detach <fork-commit>
-   git add -- components/rea
+   git submodule update --init --depth 1 -- runtimes/rea
+   git -C runtimes/rea fetch --depth 1 origin <fork-commit>
+   git -C runtimes/rea checkout --detach <fork-commit>
+   git add -- runtimes/rea
    python scripts/check_upstreams.py
    ```
 

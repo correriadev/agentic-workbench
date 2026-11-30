@@ -11,7 +11,8 @@ O **Agentic Workbench** mantém uma coleção enxuta de skills auto-contidas em 
 - `skills/` — Skills canônicas independentes de provedor (`new-scope`, `execute-scope`, `qa-scope`, `project-memory`, `the-grumpy-tech-lead`, `brainstorming`, `pbb-design`, `prompt-generator`, `read-ui-prototype`, `codebase-memory`, `contextual-mentorship`, `ask-antigravity`, `ask-codex`, `ask-opencode`).
 - `docs/` — Memória arquitetural do repositório (`README.md`, `.digest.md`, `.graph.json`, `adr/ARCHITECTURE.md`, `adr/TESTS.md`).
 - `scripts/` — Scripts de limpeza e sincronização (`cleanup.ps1`, `cleanup.sh`, `sync_skills.py`).
-- `components/` — Submódulos opcionais com revisões fixadas dos forks de REA, 100x e Phone Harness.
+- `components/` — Um README de integração por fork.
+- `runtimes/` — Submódulos opcionais com os commits fixados de REA, 100x e Phone Harness.
 - `upstreams/` — Registro de origens e forks, com o procedimento de atualização.
 
 ## Diretrizes de Edição

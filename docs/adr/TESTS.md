@@ -45,7 +45,7 @@ boundary:
 | Component | Workbench check |
 |---|---|
 | REA | Build the pinned CLI and run `test_rea_handoff.py` against the Journey Verifier initializer. See the [REA guide](guides/REA-INTEGRATION.md). |
-| 100x | Verify the copies of canonical skills and the generated plugin, then run `test_packaged_100x.py` against the packed CLI. |
+| 100x | Verify generated skills and the plugin. Run the planned handoff fixture from the initialized fork, then run `test_packaged_100x.py` against the packed CLI. |
 | Phone Harness | Install the pinned fork, preview the skill sync, and run `test_phone_harness_adapter.py`. See the [mobile guide](guides/PHONE-HARNESS.md). |
 
 Run each fork's own suites in that fork when its implementation changes. Check

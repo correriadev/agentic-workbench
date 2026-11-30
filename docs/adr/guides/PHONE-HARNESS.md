@@ -25,16 +25,16 @@ Initialize the selected commit of the Phone Harness fork from the Workbench
 root. Use Python 3.12 for the virtual environment.
 
 ```bash
-git submodule update --init --depth 1 -- components/phone-harness
+git submodule update --init --depth 1 -- runtimes/phone-harness
 python3.12 -m venv .work/phone-harness-venv
-.work/phone-harness-venv/bin/python -m pip install ./components/phone-harness
-.work/phone-harness-venv/bin/python components/phone-harness/skills/phone-harness/scripts/run_phone_harness.py -- skill
+.work/phone-harness-venv/bin/python -m pip install ./runtimes/phone-harness
+.work/phone-harness-venv/bin/python runtimes/phone-harness/skills/phone-harness/scripts/run_phone_harness.py -- skill
 ```
 
 ```powershell
 py -3.12 -m venv .work/phone-harness-venv
-.\.work\phone-harness-venv\Scripts\python.exe -m pip install .\components\phone-harness
-.\.work\phone-harness-venv\Scripts\python.exe .\components\phone-harness\skills\phone-harness\scripts\run_phone_harness.py -- skill
+.\.work\phone-harness-venv\Scripts\python.exe -m pip install .\runtimes\phone-harness
+.\.work\phone-harness-venv\Scripts\python.exe .\runtimes\phone-harness\skills\phone-harness\scripts\run_phone_harness.py -- skill
 ```
 
 The first Git command applies to both shells. An independent clone of the fork

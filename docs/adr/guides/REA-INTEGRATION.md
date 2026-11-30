@@ -15,7 +15,7 @@ updated: 2026-11-30
 
 ## OVERVIEW
 
-Run the pinned REA fork from `components/rea/` for Workbench investigation,
+Run the pinned REA fork from `runtimes/rea/` for Workbench investigation,
 governance, and evidence handoff. The fork maintains its source and test suites.
 The Workbench validates the bundle passed to Journey Verifier.
 
@@ -28,7 +28,7 @@ The Workbench validates the bundle passed to Journey Verifier.
 | Official release commit | `fc6867c5145d81031fe7637a56b75e4b720f20c9` |
 | Previous official baseline | `21cfc809bc9465b4c39d0f14874bdbbd58159f44` |
 | Forward delta | 66 commits from the previous official baseline |
-| Workbench source | [`correriadev/rea`](https://github.com/correriadev/rea) at the Git reference in `components/rea` |
+| Workbench source | [`correriadev/rea`](https://github.com/correriadev/rea) at the Git reference in `runtimes/rea` |
 
 The [release](https://github.com/morluto/rea/releases/tag/rea-agents-7.0.0) summarizes 1,900 commits since published 6.10.1; much was already integrated. The [actual delta](https://github.com/morluto/rea/compare/21cfc809bc9465b4c39d0f14874bdbbd58159f44...rea-agents-7.0.0) changes 319 files, with most added lines in the contribution manifest. Distinguish this delta from the full release and a complete audit.
 
@@ -46,8 +46,8 @@ Use the Node.js version in the fork's `.nvmrc` and the npm version in
 From the Workbench root, initialize the REA fork and build it.
 
 ```bash
-git submodule update --init --depth 1 -- components/rea
-cd components/rea
+git submodule update --init --depth 1 -- runtimes/rea
+cd runtimes/rea
 npm exec --yes --package=npm@11.21.3 -- npm ci --ignore-scripts --no-audit --no-fund
 npm exec --yes --package=npm@11.21.3 -- npm run build:cached
 node scripts/rea.mjs --version
@@ -58,7 +58,7 @@ The launcher uses compiled artifacts. If a provider needs a dependency under
 `third_party/`, initialize it by path inside the REA checkout. The fork manages
 its optional Git dependencies.
 
-From the Workbench root, invoke `node components/rea/scripts/rea.mjs`; append `mcp` for MCP stdio. Client registrations require absolute paths to the supported Node executable and this checkout's launcher, using the client's configuration schema. A bare `rea` on `PATH` may select another installation; a matching version does not prove source identity. Bind agent wrappers to this checkout.
+From the Workbench root, invoke `node runtimes/rea/scripts/rea.mjs`; append `mcp` for MCP stdio. Client registrations require absolute paths to the supported Node executable and this checkout's launcher, using the client's configuration schema. A bare `rea` on `PATH` may select another installation; a matching version does not prove source identity. Bind agent wrappers to this checkout.
 
 ## AGENT CONFIGURATION
 
@@ -112,7 +112,7 @@ fork when changing the component. Use isolated client homes and set
 Verify the built CLI's evidence handoff from the Workbench root.
 
 ```bash
-test -f components/rea/dist/cli-runtime/cli.js
+test -f runtimes/rea/dist/cli-runtime/cli.js
 python -m unittest discover -s tests -p 'test_rea_handoff.py' -v
 python -m unittest discover -s scripts -p 'test_sync_skills.py'
 python scripts/check_upstreams.py

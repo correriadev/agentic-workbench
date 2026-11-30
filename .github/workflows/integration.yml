@@ -43,12 +43,13 @@ jobs:
         with:
           node-version: '24.22.3'
       - name: Fetch the pinned 100x fork
-        run: git submodule update --init --depth 1 -- components/100x
-      - name: Verify canonical skills and the packed CLI
+        run: git submodule update --init --depth 1 -- runtimes/100x
+      - name: Verify the skill handoff and the packed CLI
         run: |
           python scripts/check_upstreams.py
           python scripts/sync_100x_skills.py --check
-          node components/100x/scripts/build-claude-plugin.mjs --check
+          node runtimes/100x/scripts/build-claude-plugin.mjs --check
+          python -m unittest discover -s runtimes/100x/skills/new-scope/tests -p 'test_execute_handoff.py' -v
           python -m unittest discover -s tests -p 'test_packaged_100x.py' -v
 
   phone-harness:
@@ -60,9 +61,9 @@ jobs:
           python-version: '3.12'
       - name: Install the pinned Phone Harness fork
         run: |
-          git submodule update --init --depth 1 -- components/phone-harness
+          git submodule update --init --depth 1 -- runtimes/phone-harness
           python scripts/check_upstreams.py
-          python -m pip install ./components/phone-harness
+          python -m pip install ./runtimes/phone-harness
       - name: Verify distribution and the relocated mobile launcher
         run: |
           python scripts/sync_skills.py --skill phone-harness --target codex --dry-run --no-prune
@@ -83,15 +84,15 @@ jobs:
           node-version: '24.22.3'
       - name: Fetch the pinned REA fork
         run: |
-          git submodule update --init --depth 1 -- components/rea
+          git submodule update --init --depth 1 -- runtimes/rea
           python scripts/check_upstreams.py
       - name: Build the fork CLI
-        working-directory: components/rea
+        working-directory: runtimes/rea
         run: |
           npm exec --yes --package=npm@11.21.3 -- npm ci --ignore-scripts --no-audit --no-fund
           npm exec --yes --package=npm@11.21.3 -- npm run build:cached
       - name: Verify the evidence handoff to Journey Verifier
         run: |
-          test -f components/rea/dist/cli-runtime/cli.js
+          test -f runtimes/rea/dist/cli-runtime/cli.js
           python scripts/sync_skills.py --skill reverse-engineer-anything --target codex --dry-run --no-prune
           python -m unittest discover -s tests -p 'test_rea_handoff.py' -v

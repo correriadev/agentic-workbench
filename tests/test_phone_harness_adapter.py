@@ -9,7 +9,7 @@ import unittest
 
 
 ROOT = Path(__file__).resolve().parents[1]
-COMPONENT = ROOT / 'components' / 'phone-harness'
+COMPONENT = ROOT / 'runtimes' / 'phone-harness'
 SKILL = COMPONENT / 'skills' / 'phone-harness'
 LAUNCHER = Path('scripts/run_phone_harness.py')
 

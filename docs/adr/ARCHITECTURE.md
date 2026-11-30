@@ -19,15 +19,17 @@ updated: 2026-11-30
 
 Workbench owns its canonical skills, engineering contracts, and integration
 checks. REA, 100x, and Phone Harness own their runtimes and tests in independent
-forks. Each path in `components/` pins a fork revision. Initialize just the
-component required by the task.
+forks. Each folder in `components/` has one README on how its tool integrates
+with Workbench. Each path in `runtimes/` pins a fork revision. Initialize the
+runtime required by the task.
 
 ## FOLDER STRUCTURE
 
 <folder_structure>
 ```
 agentic-workbench/
-├── components/                   # Optional Git references to REA, 100x and Phone Harness
+├── components/                   # One integration README per fork
+├── runtimes/                     # Optional Git references to REA, 100x and Phone Harness
 ├── upstreams/                    # Upstream origins, forks, and update procedure
 ├── docs/                         # Repository memory, architecture decisions, and test protocol
 │   ├── adr/                      # Architectural Decision Records (ARCHITECTURE.md, TESTS.md)
@@ -80,7 +82,7 @@ REQUIRED: Any import violating these rules must fail CI verification via: `pytho
 | `new-scope` | Shared scope and construction planning | `skills/new-scope/` |
 | `execute-scope` | Map-aware RED-GREEN executor and candidate evidence producer | `skills/execute-scope/` |
 | `qa-scope` | Evidence planning (`plan`) and candidate assessment (`check`) | `skills/qa-scope/` |
-| `phone-harness` | Source-bound mobile launcher; [setup, target selection and limits](guides/PHONE-HARNESS.md) | `components/phone-harness/skills/phone-harness/` when initialized |
+| `phone-harness` | Source-bound mobile launcher; [setup, target selection and limits](guides/PHONE-HARNESS.md) | `runtimes/phone-harness/skills/phone-harness/` when initialized |
 | `the-grumpy-tech-lead` | Socratic architectural review and systemic risk detection | `skills/the-grumpy-tech-lead/` |
 | `project-memory` | Architecture, test protocols, and graph index maintenance | `skills/project-memory/` |
 | `brainstorming` | Collaborative discovery and architectural trade-off analysis | `skills/brainstorming/` |

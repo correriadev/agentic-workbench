@@ -103,7 +103,7 @@ def sync(root, component, check):
         if parent.is_symlink():
             raise ValueError(f'Generated skill destination traverses a symlink: {parent}')
     if not (component / 'package.json').is_file():
-        raise ValueError('Run git submodule update --init -- components/100x or specify --checkout')
+        raise ValueError('Run git submodule update --init -- runtimes/100x or specify --checkout')
     expected = expected_tree(root, component)
     actual = {}
     for skill in SKILLS:
@@ -133,7 +133,7 @@ def main():
     parser.add_argument('--root', type=Path, default=ROOT, help=argparse.SUPPRESS)
     args = parser.parse_args()
     check = args.check or args.checkout is None
-    component = args.checkout or args.root / 'components/100x'
+    component = args.checkout or args.root / 'runtimes/100x'
     try:
         changed = sync(args.root, component, check)
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:

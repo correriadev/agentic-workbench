@@ -21,10 +21,10 @@ else:
 
 ROOT_DIR = pathlib.Path(__file__).resolve().parents[1]
 REPO_SKILLS = ROOT_DIR / "skills"
-X100_SKILLS = ROOT_DIR / "components" / "100x" / "skills"
-REA_SKILL = ROOT_DIR / "components" / "rea" / ".agents" / "skills" / "reverse-engineer-anything"
-UNSLOP_SKILL = ROOT_DIR / "components" / "100x" / "vendor" / "unslop-text"
-PHONE_SKILL = ROOT_DIR / "components" / "phone-harness" / "skills" / "phone-harness"
+X100_SKILLS = ROOT_DIR / "runtimes" / "100x" / "skills"
+REA_SKILL = ROOT_DIR / "runtimes" / "rea" / ".agents" / "skills" / "reverse-engineer-anything"
+UNSLOP_SKILL = ROOT_DIR / "runtimes" / "100x" / "vendor" / "unslop-text"
+PHONE_SKILL = ROOT_DIR / "runtimes" / "phone-harness" / "skills" / "phone-harness"
 HOME = pathlib.Path.home()
 
 TARGETS = {
@@ -201,7 +201,7 @@ def main():
             if args.skill == '100x' or args.skill.startswith('100x-'):
                 component = '100x'
             if component:
-                print(f"Para disponibilizar a skill, execute git submodule update --init -- components/{component}.",
+                print(f"Para disponibilizar a skill, execute git submodule update --init -- runtimes/{component}.",
                       file=sys.stderr)
             print(f"Erro: Skill '{args.skill}' não encontrada no repositório. Disponíveis:", file=sys.stderr)
             for s in available_skills:

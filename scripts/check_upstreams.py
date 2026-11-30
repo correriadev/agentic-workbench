@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify the component gitlinks and optionally compare them with fork heads."""
+"""Verify integration guides and runtime pins, optionally checking the fork heads."""
 import argparse
 import json
 from pathlib import Path
@@ -22,17 +22,17 @@ def git(root, *args):
     return result.stdout
 
 
-def component_gitlinks(root):
-    pins = {}
-    for entry in git(root, 'ls-files', '--stage', '-z', '--', 'components').split('\0'):
+def index_entries(root, directory, expected_mode):
+    entries = {}
+    for entry in git(root, 'ls-files', '--stage', '-z', '--', directory).split('\0'):
         if not entry:
             continue
         metadata, path = entry.split('\t', 1)
         mode, oid, stage = metadata.split()
-        if mode != '160000' or stage != '0' or not OID.fullmatch(oid):
-            raise ValueError(f'Expected one resolved gitlink for {path}')
-        pins[path] = oid
-    return pins
+        if mode != expected_mode or stage != '0' or not OID.fullmatch(oid):
+            raise ValueError(f'{path}: expected one resolved Git entry with mode {expected_mode}')
+        entries[path] = oid
+    return entries
 
 
 def submodule_config(root):
@@ -53,15 +53,16 @@ def check(root, online=False):
     source = json.loads((root / 'upstreams/sources.json').read_text(encoding='utf-8'))
     if source.get('version') != 2 or not source.get('components') or not isinstance(source['components'], list):
         raise ValueError('Invalid upstream source registry')
-    if (root / 'components').is_symlink():
-        raise ValueError('Component paths must be inside the Workbench checkout')
+    if (root / 'runtimes').is_symlink():
+        raise ValueError('Runtime paths must be inside the Workbench checkout')
 
-    pins = component_gitlinks(root)
+    pins = index_entries(root, 'runtimes', '160000')
+    guides = set(index_entries(root, 'components', '100644'))
     modules = {}
     results = []
     for item in source['components']:
         name, prefix, fork, ref = (item[key] for key in ('id', 'prefix', 'fork', 'ref'))
-        if (not re.fullmatch(r'[a-z0-9-]+', name) or prefix != f'components/{name}'
+        if (not re.fullmatch(r'[a-z0-9-]+', name) or prefix != f'runtimes/{name}'
                 or not GITHUB_REPO.fullmatch(fork) or not GITHUB_REPO.fullmatch(item['url'])
                 or not ref.startswith('refs/heads/') or prefix not in pins):
             raise ValueError(f'Invalid component entry or missing gitlink: {name!r}')
@@ -81,6 +82,8 @@ def check(root, online=False):
         results.append({'id': name, 'pin': pin, 'fork': fork, 'initialized': initialized, 'status': 'verified'})
     if pins or submodule_config(root) != modules:
         raise ValueError('Component gitlinks, .gitmodules and upstreams/sources.json must agree')
+    if guides != {f"components/{item['id']}/README.md" for item in source['components']}:
+        raise ValueError('components/ must contain exactly one README.md per registered fork')
 
     if online:
         for item, result in zip(source['components'], results):

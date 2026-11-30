@@ -6,21 +6,21 @@
       "url": "https://github.com/morluto/rea.git",
       "fork": "https://github.com/correriadev/rea.git",
       "ref": "refs/heads/main",
-      "prefix": "components/rea"
+      "prefix": "runtimes/rea"
     },
     {
       "id": "100x",
       "url": "https://github.com/DeadInternetStudios/100x-engineer-skill.git",
       "fork": "https://github.com/correriadev/100x-engineer-skill.git",
       "ref": "refs/heads/main",
-      "prefix": "components/100x"
+      "prefix": "runtimes/100x"
     },
     {
       "id": "phone-harness",
       "url": "https://github.com/phone-harness/phone-harness.git",
       "fork": "https://github.com/correriadev/phone-harness.git",
       "ref": "refs/heads/main",
-      "prefix": "components/phone-harness"
+      "prefix": "runtimes/phone-harness"
     }
   ]
 }

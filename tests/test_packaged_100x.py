@@ -9,7 +9,7 @@ import unittest
 
 
 ROOT = Path(__file__).resolve().parents[1]
-COMPONENT = ROOT / 'components/100x'
+COMPONENT = ROOT / 'runtimes/100x'
 
 
 @unittest.skipUnless((COMPONENT / 'package.json').is_file() and shutil.which('npm') and shutil.which('node'),

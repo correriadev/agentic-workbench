@@ -2,7 +2,7 @@
 
 > Skills e protocolos de engenharia para **Google Antigravity**, **OpenAI Codex**, **OpenCode** e **Claude Code**.
 
-O Workbench mantém as skills canônicas, os contratos de engenharia e os testes de integração. REA, 100x e Phone Harness mantêm seus runtimes e testes próprios em forks independentes. Use os submódulos quando precisar de uma revisão fixada para um fluxo do Workbench. [Como atualizar as referências](upstreams/README.md)
+O Workbench mantém as skills canônicas, os contratos de engenharia e os testes de integração. Os forks de REA, 100x e Phone Harness mantêm seus próprios runtimes e testes. Encontre o guia de cada integração em `components/` e inicialize a revisão fixada em `runtimes/` quando precisar dela. [Como atualizar as referências](upstreams/README.md)
 
 ---
 
@@ -49,16 +49,16 @@ python scripts/sync_skills.py --target opencode      # ~/.config/opencode/skills
 As skills canônicas já estão disponíveis. Para usar uma ferramenta externa, execute a linha correspondente.
 
 ```bash
-git submodule update --init --depth 1 -- components/rea
-git submodule update --init --depth 1 -- components/100x
-git submodule update --init --depth 1 -- components/phone-harness
+git submodule update --init --depth 1 -- runtimes/rea
+git submodule update --init --depth 1 -- runtimes/100x
+git submodule update --init --depth 1 -- runtimes/phone-harness
 ```
 
 O sincronizador inclui as skills dos forks inicializados. Prepare o runtime separadamente conforme a ferramenta escolhida.
 
-- **REA 7.0.0**. Build local, CLI/MCP e bundle de evidência. [Guia do REA](docs/adr/guides/REA-INTEGRATION.md)
-- **100x**. Instale o CLI a partir do submódulo ou de um clone independente do fork. [Instalação do 100x](https://github.com/correriadev/100x-engineer-skill/blob/main/docs/install.md#from-this-fork)
-- **Phone Harness**. Instale o ambiente Python e configure o launcher para o checkout escolhido. [Guia mobile](docs/adr/guides/PHONE-HARNESS.md)
+- **REA 7.0.0**. Build local, CLI/MCP e bundle de evidência. [Integração com REA](components/rea/README.md)
+- **100x**. CLI e plugin com a distribuição das skills de engenharia. [Integração com 100x](components/100x/README.md)
+- **Phone Harness**. Skill e launcher para executar jornadas mobile. [Integração com Phone Harness](components/phone-harness/README.md)
 
 ---
 
@@ -160,7 +160,8 @@ python scripts/sync_skills.py --dry-run
 
 ```text
 agentic-workbench/
-├── components/       # Referências Git para os forks opcionais
+├── components/       # Um README de integração por fork
+├── runtimes/         # Referências Git para os forks opcionais
 ├── upstreams/        # Origens, forks e procedimento de atualização
 ├── docs/             # Índice README, digest e grafo de documentos
 │   └── adr/          # Arquitetura, testes e guias de integração

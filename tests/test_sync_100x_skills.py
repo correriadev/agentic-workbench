@@ -52,7 +52,7 @@ class GeneratedSkills(unittest.TestCase):
 
     def test_default_command_only_checks_the_pinned_checkout(self):
         self.sync()
-        pinned = self.root / 'components/100x'
+        pinned = self.root / 'runtimes/100x'
         shutil.copytree(self.checkout, pinned)
         marker = pinned / 'skills/qa-scope/SKILL.md'
         self.assertIn('https://github.com/correriadev/100x-engineer-skill',

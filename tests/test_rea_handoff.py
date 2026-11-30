@@ -10,8 +10,8 @@ import unittest
 
 
 ROOT = Path(__file__).resolve().parents[1]
-REA = ROOT / 'components/rea/scripts/rea.mjs'
-BUILT = ROOT / 'components/rea/dist/cli-runtime/cli.js'
+REA = ROOT / 'runtimes/rea/scripts/rea.mjs'
+BUILT = ROOT / 'runtimes/rea/dist/cli-runtime/cli.js'
 JOURNEY = ROOT / 'skills/journey-verifier/scripts/init_suite.py'
 
 
