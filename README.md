@@ -1,10 +1,10 @@
 # Agentic Workbench
 
-> Catálogo canônico de skills e protocolos de engenharia de software para coding agents locais (**Google Antigravity**, **OpenAI Codex**, **OpenCode** e **Claude Code**).
+> Skills e protocolos de engenharia para **Google Antigravity**, **OpenAI Codex**, **OpenCode** e **Claude Code**.
 
-O Workbench reúne skills canônicas, o REA e o 100x para investigar, mapear, testar e executar trabalho de engenharia. Cada capacidade pode ser escolhida conforme o projeto e sua fronteira; o objetivo é uma suíte E2E adequada para cada projeto, com cobertura e incertezas explícitas.
+O Workbench reúne skills, REA, 100x e Phone Harness para investigar, mapear, testar e executar. Escolha capacidades conforme a fronteira do projeto; explicite cobertura E2E e incertezas.
 
-Os componentes mantêm seus próprios runtimes e requisitos. As skills compartilhadas ficam em `skills/`; suas cópias na distribuição do 100x são geradas e verificadas a partir dessa fonte. O procedimento para incorporar atualizações dos projetos oficiais está em [`upstreams/README.md`](upstreams/README.md).
+Os componentes mantêm runtimes próprios. Skills são canônicas em `skills/`; cópias compartilhadas do 100x são geradas dessa fonte. Atualizações oficiais seguem [`upstreams/README.md`](upstreams/README.md).
 
 ---
 
@@ -22,19 +22,21 @@ Os componentes mantêm seus próprios runtimes e requisitos. As skills compartil
 ## 1. Início Rápido (Quickstart)
 
 ### Passo 1: Clone o repositório
+
 ```bash
-git clone https://github.com/seu-usuario/agentic-workbench.git
+git clone https://github.com/correriadev/agentic-workbench.git
 cd agentic-workbench
 ```
 
 ### Passo 2: Sincronize as skills para seus agentes instalados
-A distribuição para os diretórios locais dos agentes é intencional e controlada via `scripts/sync_skills.py`:
+
+O sincronizador distribui instruções e scripts para os agentes locais:
 
 ```bash
 # Simulação segura (não altera arquivos)
 python scripts/sync_skills.py --dry-run
 
-# Sincronizar todas as skills para todos os 4 agentes locais
+# Sincronizar todas as skills para os 4 agentes
 python scripts/sync_skills.py
 
 # Ou sincronizar apenas para o seu agente em uso:
@@ -45,19 +47,12 @@ python scripts/sync_skills.py --target opencode      # ~/.config/opencode/skills
 ```
 
 ### Passo 3: Use as skills diretamente nos agentes
-Uma vez sincronizadas, invoque as skills em qualquer projeto pelo nome ou objetivo no chat do seu agente.
 
-O sincronizador descobre também as skills do 100x, `unslop-text` e a skill de
-investigação do REA. Instalar suas instruções não instala os runtimes nem
-registra automaticamente o servidor MCP do REA. Para preparar o REA integrado,
-execute `npm ci --ignore-scripts` e `npm run build:cached` em `components/rea/`,
-com o Node.js exigido pelo componente. O 100x integrado possui instruções em
-[`components/100x/docs/install.md`](components/100x/docs/install.md).
-Atualize o REA integrado pelo procedimento de `upstreams/`, para preservar as
-adaptações do Workbench.
-As cinco dependências Git opcionais de `components/rea/third_party/` mantêm seus
-commits fixados como submódulos na `.gitmodules` raiz. Inicialize apenas as que
-forem necessárias para o trabalho; o build básico não as inicializa.
+Invoque as skills pelo nome ou objetivo. A sincronização inclui skills do 100x, `unslop-text`, a investigação do REA e a adaptação canônica `phone-harness`; não instala runtimes nem registra o MCP do REA.
+
+- **REA:** em `components/rea/`, use o Node.js exigido pelo componente e execute `npm ci --ignore-scripts` e `npm run build:cached`. As cinco dependências opcionais em `third_party/` são submódulos fixados na `.gitmodules` raiz; inicialize apenas as necessárias. O build básico não as inicializa.
+- **100x:** siga [`components/100x/docs/install.md`](components/100x/docs/install.md).
+- **Phone Harness:** instale o fonte integrado em um ambiente Python isolado e use o launcher do Workbench. O [guia de integração](docs/adr/guides/PHONE-HARNESS.md) cobre instalação, Android/iPhone local, cloud, seleção do alvo e limitações. A distribuição da skill não copia o componente nem conecta um telefone.
 
 Antes de distribuir mudanças nas skills compartilhadas, execute:
 
@@ -75,52 +70,54 @@ python scripts/sync_rea_submodules.py --check
 
 ### Construção e validação
 
-`new-scope` registra a especificação em `context.sqlite` e gera o resumo `SCOPE.md`. Sua projeção versionada é publicada para execução como `tasks.json`. `qa-scope plan` registra obrigações de evidência em `qa.json` e também pode usar um escopo independente quando não há banco do New Scope. Reconcilie as obrigações e as revisões antes da execução.
+**Direto:** `execute-scope` implementa, cria verificações ou roda procedimentos sem exigir contratos. Após inspeção somente leitura, apresenta ação, alvo, pré-condições, efeitos e verificação antes de escrever ou causar efeitos. RED → GREEN se aplica a mudanças no comportamento do produto.
 
-`execute-scope` executa as tarefas na working tree, começa pelos testes unitários em RED e só então implementa em GREEN. Também executa as verificações planejadas para produzir evidências. Quando houver contrato de QA, `qa-scope check` julga a evidência vinculada ao candidato e registra o veredito.
+**Planejado:** indique o plano ou `change_id`. Em `docs/specs/<change_id>/`, `new-scope` mantém `context.sqlite` e seu resumo `SCOPE.md`; Execute Scope publica `tasks.json` com revisão, estados e evidências. `qa-scope plan` mantém obrigações em `qa.json` e pode criar escopo independente sem o banco. Reconcilie contratos e revisões antes de executar na working tree. Consulte os [contratos e regras de gravação](docs/adr/ARCHITECTURE.md#change-contract).
+
+Para E2E, Execute Scope reutiliza runner e runbook, verifica ambiente e candidato e registra observações, falhas e bloqueios. No modo planejado, vincula `evidence_checks` às obrigações de `qa.json.contract` e ao candidato. Suíte verde com observações ausentes deixa lacunas; `qa-scope check` julga a evidência. As skills consultam o mapa do Project Mapper e recorrem a `docs/` quando ausente ou incompleto.
 
 ### Pesquisa Aprofundada e Meta-Engenharia
-*Para investigar tópicos complexos ou criar/auditar novas skills.*
 
-```text
-[researcher]     ──► decompõe tópicos em shards macro/micro e consolida em docs/research/
-[skill-creator]  ──► cria, audita e otimiza skills com economia de tokens e prompt caching
-```
+`researcher` decompõe tópicos e consolida em `docs/research/`. `skill-creator` cria, audita e otimiza skills para economia de tokens e prompt caching.
 
 ---
 
 ## 3. Catálogo Canônico de Skills
 
-Todas as skills ficam isoladas em `skills/<nome>/` e contêm sua especificação canônica em `SKILL.md`.
+Cada skill tem sua especificação em `skills/<nome>/SKILL.md`.
 
 ### 🛠️ Engenharia Core & TDD
+
 | Skill | Papel |
 |---|---|
-| [`the-grumpy-tech-lead`](skills/the-grumpy-tech-lead/SKILL.md) | Revisor socrático; audita vazamentos de recursos, queries N+1, contratos e integridade de design. |
+| [`the-grumpy-tech-lead`](skills/the-grumpy-tech-lead/SKILL.md) | Revisa recursos, queries N+1, contratos e design. |
 | [`project-memory`](skills/project-memory/SKILL.md) | Mantém a memória documental em `docs/` (`.digest.md`, `.graph.json`, ADRs). |
 | [`new-scope`](skills/new-scope/SKILL.md) | Planeja a alteração em SQLite, gera o resumo e projeta tarefas para o Execute Scope. |
 | [`qa-scope`](skills/qa-scope/SKILL.md) | Define as obrigações de evidência em `plan` e avalia o candidato em `check`. |
-| [`journey-verifier`](skills/journey-verifier/SKILL.md) | Gera um repositório E2E separado, executa a jornada contra o alvo real e registra efeitos observados por canais independentes. |
+| [`journey-verifier`](skills/journey-verifier/SKILL.md) | Gera repo E2E separado, executa jornadas reais e observa efeitos por canais independentes. |
 | [`execute-scope`](skills/execute-scope/SKILL.md) | Implementa mudanças, cria verificações e executa procedimentos existentes, incluindo E2E. |
+| [`phone-harness`](skills/phone-harness/SKILL.md) | Opera Android/iPhone pelo componente integrado; produz observações para jornadas e verificações mobile. |
 
 ### 💡 Produto, Design & Pesquisa
+
 | Skill | Papel |
 |---|---|
-| [`brainstorming`](skills/brainstorming/SKILL.md) | Exploração conceitual, restrições e alternativas antes da escrita de código. |
-| [`experiment-design`](skills/experiment-design/SKILL.md) | Desenha experimentos para apoiar decisões e interpreta as evidências de comparações. |
-| [`pbb-design`](skills/pbb-design/SKILL.md) | Product Backlog Building; alinhamento de problemas, expectativas, personas e PBIs. |
+| [`brainstorming`](skills/brainstorming/SKILL.md) | Explora conceitos, restrições e alternativas antes do código. |
+| [`experiment-design`](skills/experiment-design/SKILL.md) | Planeja experimentos e interpreta evidências para decisões. |
+| [`pbb-design`](skills/pbb-design/SKILL.md) | Alinha problemas, expectativas, personas e PBIs. |
 | [`read-ui-prototype`](skills/read-ui-prototype/SKILL.md) | Extrai especificações semânticas e acessíveis a partir de protótipos de tela e imagens. |
-| [`researcher`](skills/researcher/SKILL.md) | Orquestração de pesquisa profunda em árvore macro-to-micro com síntese em `docs/research/`. |
-| [`prompt-generator`](skills/prompt-generator/SKILL.md) | Geração estruturada de meta-prompts, personas e instruções de sistema para LLMs. |
-| [`skill-creator`](skills/skill-creator/SKILL.md) | Criação, auditoria e otimização de novas skills com padrões rigorosos de token economy. |
+| [`researcher`](skills/researcher/SKILL.md) | Pesquisa macro/micro com síntese em `docs/research/`. |
+| [`prompt-generator`](skills/prompt-generator/SKILL.md) | Estrutura meta-prompts, personas e instruções de sistema. |
+| [`skill-creator`](skills/skill-creator/SKILL.md) | Cria, audita e otimiza skills e seu consumo de tokens. |
 
 ### 🧭 Navegação, Mentoria & Delegação CLI
+
 | Skill | Papel |
 |---|---|
 | [`codebase-memory`](skills/codebase-memory/SKILL.md) | Exploração estrutural do código via Knowledge Graph (AST) com o servidor MCP. |
-| [`project-mapper`](skills/project-mapper/SKILL.md) | Agentes investigam o repositório e publicam descobertas em JSON livre, com relações e evidências por trecho. A consulta em SQLite permite localizar uma descoberta, abri-la e seguir suas ligações. |
-| [`contextual-mentorship`](skills/contextual-mentorship/SKILL.md) | Sessões de mentoria técnica guiada, reflexão e aprendizado colaborativo. |
-| [`outcome-delegation`](skills/outcome-delegation/SKILL.md) | Briefs verificáveis para delegação e avaliação de resultados contra o contrato original. |
+| [`project-mapper`](skills/project-mapper/SKILL.md) | Publica descobertas em JSON com relações e evidências por trecho; SQLite permite localizar, abrir e seguir ligações. |
+| [`contextual-mentorship`](skills/contextual-mentorship/SKILL.md) | Mentoria técnica guiada e aprendizado colaborativo. |
+| [`outcome-delegation`](skills/outcome-delegation/SKILL.md) | Briefs verificáveis e avaliação dos resultados delegados. |
 | [`ask-antigravity`](skills/ask-antigravity/SKILL.md) | Delega tarefas e revisões para a CLI local do Google Antigravity (`agy`). |
 | [`ask-codex`](skills/ask-codex/SKILL.md) | Delega tarefas e revisões isoladas para a CLI local do OpenAI Codex. |
 | [`ask-opencode`](skills/ask-opencode/SKILL.md) | Delega tarefas e pareceres técnicos para a CLI local do OpenCode. |
@@ -132,11 +129,11 @@ Todas as skills ficam isoladas em `skills/<nome>/` e contêm sua especificação
 
 | Ferramenta / Plugin | Benefício Principal |
 |---|---|
-| **Caveman** | Elimina cerimônia e conversa fiada; foca em respostas técnicas diretas e economiza tokens de saída. |
-| **Ponytail** | Filosofia *Lazy Senior Dev*: resolve problemas com a menor alteração segura possível (YAGNI estrito). |
-| **Codebase Memory MCP** | Grafo AST para consultas estruturais (`search_graph`, `trace_path`), dispensando buscas cegas via grep. |
-| **Open Graph MCP** | Governança de concorrência e mudanças com changesets e locks transacionais entre agentes. |
-| **RTK (Rust Token Killer)** | Comprime saídas ruidosas de terminal (`git diff`, builds, logs) antes de consumirem a janela de contexto. |
+| **Caveman** | Respostas técnicas diretas e economia de tokens. |
+| **Ponytail** | Menor alteração segura que resolve o problema (YAGNI). |
+| **Codebase Memory MCP** | Consultas AST estruturais (`search_graph`, `trace_path`). |
+| **Open Graph MCP** | Changesets e locks transacionais entre agentes. |
+| **RTK (Rust Token Killer)** | Comprime saídas de terminal, builds e logs. |
 
 ---
 
@@ -151,13 +148,13 @@ python scripts/sync_skills.py --skill new-scope
 # Sincronizar uma skill para um único agente
 python scripts/sync_skills.py --skill execute-scope --target codex
 
-# Limpeza e higienização de arquivos residuais
+# Inspecionar espelhamento e limpeza sem escrever
 python scripts/sync_skills.py --dry-run
 ```
 
-- **Espelhamento Limpo:** Remove arquivos órfãos nos diretórios de destino via `shutil.rmtree` + `shutil.copytree`.
-- **Purga de Skills Obsoletas:** Remove automaticamente pastas antigas descontinuadas.
-- **Nomes renomeados:** Após inspecionar `python scripts/sync_skills.py --dry-run --prune-renamed`, use `--prune-renamed` para remover as instalações antigas de `blueprint`, `quality-gate` e `forge` correspondentes às skills sincronizadas. Sem essa opção elas são preservadas e sinalizadas.
+- **Espelhamento:** Substitui cópias de destino e remove arquivos órfãos e skills obsoletas.
+- **Nomes renomeados:** Inspecione `python scripts/sync_skills.py --dry-run --prune-renamed` antes de usar `--prune-renamed` para remover `blueprint`, `quality-gate` e `forge` correspondentes às skills sincronizadas. Sem essa opção, preserva e sinaliza as instalações antigas.
+- **Phone Harness:** sincroniza apenas `skills/phone-harness/`. Na cópia instalada, informe `--workbench` ou `AGENTIC_WORKBENCH_ROOT` para localizar o checkout que contém `components/phone-harness/`.
 
 ---
 
@@ -165,25 +162,19 @@ python scripts/sync_skills.py --dry-run
 
 ```text
 agentic-workbench/
-├── components/                     # REA e 100x integrados
-├── upstreams/                      # Origens, versões e atualização
-├── docs/                           # Documentação e memória do repositório
-│   ├── .digest.md                  # Orientação de leitura rápida para IAs (< 60 linhas)
-│   ├── .graph.json                 # Grafo de relacionamentos entre documentos
-│   ├── README.md                   # Índice geral navegável da documentação
-│   └── adr/
-│       ├── ARCHITECTURE.md         # Arquitetura modular e regras de dependência
-│       ├── TESTS.md                # Protocolo de testes e validações
-├── scripts/
-│   ├── cleanup.ps1 / cleanup.sh    # Scripts de higienização do workspace
-│   └── sync_skills.py              # Sincronizador canônico para os 4 coding agents
-├── skills/                         # Catálogo de skills autocontidas
-├── AGENTS.md                       # Regras operacionais para Antigravity, Codex e OpenCode
-├── CLAUDE.md                       # Regras operacionais específicas para Claude Code
-└── README.md                       # Este documento
+├── components/       # REA, 100x e Phone Harness
+├── upstreams/        # Origens, versões e atualização
+├── docs/             # Índice README, digest e grafo de documentos
+│   └── adr/          # ARCHITECTURE, TESTS e guides/PHONE-HARNESS.md
+├── scripts/          # cleanup.ps1, cleanup.sh e sincronizadores
+├── skills/           # Skills canônicas autocontidas
+├── AGENTS.md         # Regras para os agentes
+├── CLAUDE.md         # Contexto específico do Claude Code
+└── README.md
 ```
 
 ### Comandos de Validação da Documentação
+
 ```powershell
 # Regenerar o grafo de documentos
 python skills/project-memory/scripts/generate_docs_graph.py docs
@@ -191,12 +182,3 @@ python skills/project-memory/scripts/generate_docs_graph.py docs
 # Validar conformidade de ontologia e links
 python skills/project-memory/scripts/validate_ontology.py docs
 ```
-
-### Execute Scope em modo direto ou planejado
-
-- **Direto.** A Execute Scope pode implementar uma mudança, criar uma verificação ou executar um cenário existente. Após a inspeção somente leitura, apresenta na sessão a ação, o alvo, as pré-condições, os efeitos previstos e a verificação antes da primeira escrita ou de uma execução com efeitos. RED → GREEN se aplica a mudanças de comportamento do produto. Esse modo dispensa os três contratos.
-- **Planejado.** Indique o plano ou o `change_id`. Em `docs/specs/<change_id>/`, `context.sqlite` guarda a especificação, `SCOPE.md` é seu resumo, `tasks.json` guarda a projeção, os estados e as evidências, e `qa.json` guarda as obrigações e os vereditos. Quando houver QA formal, use `qa-scope plan`, reconcilie as tarefas com `new-scope`, publique a projeção com `execute-scope` e avalie com `qa-scope check`. Contratos inválidos devem ser reconciliados antes da execução.
-
-Para E2E, a Execute Scope segue o runbook e reutiliza o runner do projeto. Confere o ambiente e a versão servida, executa o cenário e registra as observações ou os bloqueios. No modo planejado, associa cada `evidence_check` de `tasks.json` às obrigações de `qa.json.contract` e registra a evidência por obrigação e candidato, incluindo falhas observadas. Uma suíte verde com observações faltantes deixa uma lacuna. O veredito cabe a `qa-scope check`. Todas as skills consultam o grafo do Project Mapper quando disponível para tarefas de projeto e usam `docs/` quando o mapa não estiver disponível ou estiver incompleto.
-
-Os scripts `contract.py` acompanham as skills e validam as gravações. A revisão de QA identifica o conteúdo de `qa.json.contract`. Registrar um veredito preserva essa revisão.

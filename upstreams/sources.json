@@ -24,6 +24,17 @@
       "previous_fork": "https://github.com/correriadev/100x-engineer-skill.git",
       "previous_fork_commit": "45333daac941f2cbbeac391bf7f2bb377bbe55d6",
       "previous_fork_common_ancestor": "a7fbf5ce8db2b56e521b1c8115cf42ffafd90680"
+    },
+    {
+      "id": "phone-harness",
+      "url": "https://github.com/phone-harness/phone-harness.git",
+      "ref": "refs/heads/main",
+      "prefix": "components/phone-harness",
+      "method": "subtree-squash",
+      "integrated": "f5096606b10eb757d03467944bccd82f8aba385f",
+      "reviewed": null,
+      "previous_fork": "https://github.com/correriadev/phone-harness.git",
+      "previous_fork_commit": "f5096606b10eb757d03467944bccd82f8aba385f"
     }
   ]
 }

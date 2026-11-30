@@ -44,6 +44,29 @@ jobs:
           node scripts/check-distribution.mjs
           npm run test:fast
 
+  phone-harness:
+    runs-on: ubuntu-latest
+    env:
+      PHONE_HARNESS_TELEMETRY: '0'
+      PHONE_HARNESS_NO_UPDATE_CHECK: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.22.3'
+      - name: Install the integrated phone runtime
+        run: python -m pip install ./components/phone-harness
+      - name: Test Workbench source selection and launcher behavior
+        run: python -m unittest discover -s tests -p 'test_phone_harness_adapter.py' -v
+      - name: Test phone CLI and simulated backends
+        run: python scripts/test_phone_harness.py
+      - name: Test standalone OpenClaw execution and approval modules
+        working-directory: components/phone-harness/integrations/openclaw
+        run: node --test src/approval.test.ts src/phone-exec.test.ts
+
   rea:
     runs-on: ubuntu-latest
     defaults:

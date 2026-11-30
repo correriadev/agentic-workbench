@@ -7,18 +7,22 @@ tags: [architecture, design-patterns, folder-structure]
 edges:
   - relation: references
     target: "adr:tests"
-updated: 2026-11-19
+  - relation: references
+    target: "adr:phone-harness"
+updated: 2026-11-29
 ---
 # Project Architecture
 
 ## OVERVIEW
-Modular Workbench architecture. Canonical skills operate as self-contained capability packages; REA and 100x are integrated components updated from recorded official baselines. Integration is selected by task and target rather than enforcing a single universal journey.
+
+Modular Workbench architecture. Canonical skills are self-contained capability packages; REA, 100x and Phone Harness are integrated components updated from recorded official baselines. Select integration by task and target rather than enforcing a universal journey.
 
 ## FOLDER STRUCTURE
+
 <folder_structure>
 ```
 agentic-workbench/
-├── components/                   # Integrated REA and 100x source trees
+├── components/                   # Integrated REA, 100x and Phone Harness
 ├── upstreams/                    # Official baseline registry and update procedure
 ├── docs/                         # Repository memory, architecture decisions, and test protocol
 │   ├── adr/                      # Architectural Decision Records (ARCHITECTURE.md, TESTS.md)
@@ -34,13 +38,15 @@ agentic-workbench/
 </folder_structure>
 
 ## LAYERS
-- **Core Engineering Skills**: Shared scope, implementation planning, test-driven construction, evidence planning, acceptance review and architecture review (`new-scope`, `execute-scope`, `qa-scope`, `the-grumpy-tech-lead`, `project-memory`).
+
+- **Core Engineering Skills**: Scope, TDD, evidence planning, acceptance and architecture review (`new-scope`, `execute-scope`, `qa-scope`, `the-grumpy-tech-lead`, `project-memory`).
 - **Product & Discovery Skills**: Problem framing, experiment design, backlog refinement, meta-prompt generation, and UI prototype parsing (`brainstorming`, `experiment-design`, `pbb-design`, `prompt-generator`, `read-ui-prototype`).
 - **Navigation, Mentorship & Delegation**: Repository mapping, AST graph discovery, contextual reasoning, outcome briefs, decision sparring, and CLI delegation wrappers (`project-mapper`, `codebase-memory`, `contextual-mentorship`, `outcome-delegation`, `decision-sparring`, `ask-antigravity`, `ask-codex`, `ask-opencode`).
-- **Operational Infrastructure**: Repository cleanup scripts and intentional local agent synchronization (`scripts/sync_skills.py`, `scripts/cleanup.ps1`, `scripts/cleanup.sh`).
-- **Integrated Components**: REA and 100x retain their own runtime and tests. Workbench-owned adapters and generated package copies connect them to canonical skills; `upstreams/sources.json` records official baselines.
+- **Operational Infrastructure**: Cleanup and intentional skill distribution (`scripts/sync_skills.py`, `scripts/cleanup.ps1`, `scripts/cleanup.sh`).
+- **Integrated Components**: REA, 100x and Phone Harness retain their own runtimes and tests. Workbench adapters and generated package copies connect canonical skills to them; `upstreams/sources.json` records official baselines. The stdlib Phone Harness launcher starts its separately installed runtime; skill distribution does not copy that component.
 
 ## DEPENDENCY RULES
+
 | Layer | May import | FORBIDDEN |
 |---|---|---|
 | Skills (`skills/*/`) | Python stdlib, internal scripts, internal references | Sibling skill internals, external orchestrator packages |
@@ -50,6 +56,7 @@ agentic-workbench/
 REQUIRED: Any import violating these rules must fail CI verification via: `python skills/project-memory/scripts/validate_ontology.py docs`
 
 ## SHARED SURFACE
+
 | Cross-Cutting Need | Canonical Export / Symbol | Source Path | Scope & Mandatory Usage |
 |---|---|---|---|
 | Skill Contract | `SKILL.md` (YAML frontmatter `name`, `description`) | `skills/<skill_name>/SKILL.md` | Mandatory entrypoint for all AI engineering skills |
@@ -58,11 +65,13 @@ REQUIRED: Any import violating these rules must fail CI verification via: `pytho
 | Ontology Validation | `Validator.run` | `skills/project-memory/scripts/validate_ontology.py` | Enforce structural compliance of repository documentation |
 
 ## MODULES
+
 | Module | Responsibility | Location |
 |--------|-----------------|-------------|
 | `new-scope` | Shared scope and construction planning | `skills/new-scope/` |
 | `execute-scope` | Map-aware RED-GREEN executor and candidate evidence producer | `skills/execute-scope/` |
 | `qa-scope` | Evidence planning (`plan`) and candidate assessment (`check`) | `skills/qa-scope/` |
+| `phone-harness` | Source-bound mobile launcher; [setup, target selection and limits](guides/PHONE-HARNESS.md) | `skills/phone-harness/`; `components/phone-harness/` |
 | `the-grumpy-tech-lead` | Socratic architectural review and systemic risk detection | `skills/the-grumpy-tech-lead/` |
 | `project-memory` | Architecture, test protocols, and graph index maintenance | `skills/project-memory/` |
 | `brainstorming` | Collaborative discovery and architectural trade-off analysis | `skills/brainstorming/` |
@@ -72,7 +81,7 @@ REQUIRED: Any import violating these rules must fail CI verification via: `pytho
 | `skill-creator` | Self-contained skill creation, token economy, and prompt-cache optimization | `skills/skill-creator/` |
 | `read-ui-prototype` | Semantic interface specification extraction | `skills/read-ui-prototype/` |
 | `codebase-memory` | AST knowledge graph querying and impact analysis | `skills/codebase-memory/` |
-| `project-mapper` | Agents investigate a Git snapshot and publish reviewed discoveries with open JSON content, source ranges attached to specific findings, and links. SQLite provides a compact search index, exact reads and graph traversal. | `skills/project-mapper/` |
+| `project-mapper` | Publishes reviewed Git-snapshot findings as open JSON with source ranges and links; SQLite supplies search, exact reads and traversal. | `skills/project-mapper/` |
 | `contextual-mentorship` | Context-aware decision reasoning and mentorship | `skills/contextual-mentorship/` |
 | `outcome-delegation` | Self-contained outcome briefs and evidence-based result review | `skills/outcome-delegation/` |
 | `decision-sparring` | Evidence-focused challenge of a concrete decision | `skills/decision-sparring/` |
@@ -83,11 +92,14 @@ REQUIRED: Any import violating these rules must fail CI verification via: `pytho
 | `cleanup` | Repository hygiene and cache purging scripts | `scripts/cleanup.ps1` |
 
 ## CHANGE CONTRACT
-- `new-scope` owns `context.sqlite` and its rendered `SCOPE.md`. Execute Scope publishes its version-bound `tasks.json` projection. QA Scope owns `qa.json` and may create a standalone scope when no New Scope database exists.
-- Derived plans identify the scope revision. Reconcile affected plans after approved changes to the shared behavior and when QA obligations introduce evidence work.
-- `execute-scope` executes unit-first RED → GREEN for implementation tasks and produces planned evidence in the working tree. `qa-scope check` judges the evidence against the published contract without modifying it.
+
+- In `docs/specs/<change_id>/`, `new-scope` owns specification `context.sqlite` and rendered `SCOPE.md`. Execute Scope publishes `tasks.json` bound to its revision/hash, storing execution state and evidence. QA Scope owns `qa.json` obligations/assessments and can create standalone scope without the database. Reconcile plans after scope changes or new QA evidence work.
+- Bundled `contract.py` scripts validate task/QA writes under a shared lock. The QA revision hashes the normative contract independently of assessments; recording a verdict preserves it. Attempts record starts/results; replanning resets affected state while preserving history. Reconcile uncertain external effects by operation key before retrying.
+- Direct Execute Scope starts from the request and repo: implement, author a check or run an existing procedure. After read-only inspection, present action, target, prerequisites, permitted effects and verification before writes or side effects. Implementation uses unit-first RED → GREEN in the working tree.
+- Planned execution resolves `evidence_checks[].qa_ids` against `qa.json.contract`, runs on the identified candidate and records observations, including failures, in `tasks.json`. Missing observations/prerequisites remain gaps/blockers. `qa-scope check` judges sufficiency and provenance, recording assessments without changing the contract.
 
 ## PATTERNS
+
 <code_patterns>
 # REQUIRED: Self-contained skill directory structure
 skills/example-skill/
@@ -101,6 +113,7 @@ import external_orchestrator                     # FORBIDDEN: provider-agnostic 
 </code_patterns>
 
 ## INTEGRATIONS
+
 | External Service / Component | Purpose | Connection / Authentication Method |
 |------------------------------|---------|-------------------------------------|
 | Google Antigravity | Agent runtime environment | Local directory `~/.gemini/config/skills/` via `sync_skills.py` |
@@ -109,19 +122,10 @@ import external_orchestrator                     # FORBIDDEN: provider-agnostic 
 | Claude Code | Agent runtime environment | Local directory `~/.claude/skills/` via `sync_skills.py` |
 | Codebase Memory MCP | Structural AST code graph queries | Local stdio JSON-RPC MCP server |
 | Open Graph MCP | Workspace change governance | Local stdio JSON-RPC MCP server |
-
-<!-- DOCUMENT MAP: omitted — this baseline ADR has exactly 1 edge. The ## REFERENCES section below carries the relation. Add a DOCUMENT MAP only when it explains relationships beyond existing references. -->
+| Phone Harness | Optional mobile actions and observations | Local ADB, macOS iPhone Mirroring or explicitly selected cloud account/session; [guide](guides/PHONE-HARNESS.md) |
 
 ## REFERENCES
 
 - [**README.md**](../README.md): Main documentation index.
 - [**TESTS.md**](./TESTS.md): Testing strategies and commands.
-
-
-### Change contracts
-
-Planned changes can store `context.sqlite`, `SCOPE.md`, `tasks.json` and `qa.json` under `docs/specs/<change_id>/`. New Scope's database is the specification; the scope is its rendered summary. Execute Scope's task projection binds the database revision and hash and stores execution state and evidence. QA stores obligations and assessments. The bundled `contract.py` validates task and QA writes under a shared lock. The QA revision hashes the normative contract independently of assessments.
-
-Direct Execute Scope execution starts from the user request and the repository. It can implement, author a check or run an existing procedure. It presents action, target, preconditions, permitted effects and verification after read-only inspection and before writes or side effects.
-
-For planned execution, Execute Scope resolves each `evidence_checks[].qa_ids` against `qa.json.contract`, runs the procedure on the identified candidate and records observed outcomes in `tasks.json`. Failed checks may produce evidence. Missing observations or prerequisites are reported as gaps or blockers. QA Scope judges sufficiency and records assessments.
+- [**PHONE-HARNESS.md**](guides/PHONE-HARNESS.md): Mobile adapter ownership, runtime setup, validation and deferred limitations.
