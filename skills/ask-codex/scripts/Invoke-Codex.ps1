@@ -1,39 +1,39 @@
 <#
 .SYNOPSIS
-    Wrapper robusto para invocar o codex-cli no Windows/PowerShell de forma transparente e não-interativa.
+    Robust wrapper for invoking codex-cli transparently and non-interactively on Windows/PowerShell.
 
 .DESCRIPTION
-    Encapsula pipes de entrada, controle de Git repository check, arquivos temporários (-o),
-    modos de sandbox (read-only, workspace-write, worktree), seleção de modelo e esforço de raciocínio.
+    Handles input pipes, Git repository checks, temporary files (-o),
+    sandbox modes (read-only, workspace-write, worktree), model selection, and reasoning effort.
 
 .PARAMETER Prompt
-    Instrução textual para o Codex (obrigatório para modos de execução).
+    Text instruction for Codex (required for execution modes).
 
 .PARAMETER Mode
-    Modo de operação:
-      - 'ReadOnly' (padrão): Leitura estrita, seguro para consultas, explicações e auditorias.
-      - 'WorktreeWrite': Executa implementação em Git worktree temporário isolado.
-      - 'WorkspaceWrite': Executa modificação direta na árvore de trabalho atual com aprovação automática.
-      - 'Review': Roda 'codex review' contra alterações não comitadas ou base.
+    Operating mode:
+      - 'ReadOnly' (default): Strict read-only mode for consultations, explanations, and audits.
+      - 'WorktreeWrite': Implements changes in an isolated temporary Git worktree.
+      - 'WorkspaceWrite': Modifies the current working tree directly with automatic approval.
+      - 'Review': Runs 'codex review' against uncommitted changes or a base.
 
 .PARAMETER Model
-    Modelo específico a ser utilizado (ex: 'gpt-6.1-sol', 'gpt-6-luna', 'o3').
-    Suporta formato combinado com esforço: 'gpt-6-luna/extra-high' ou 'gpt-6-luna/xhigh'.
+    Specific model to use (e.g., 'gpt-6.1-sol', 'gpt-6-luna', 'o3').
+    Supports combined model/effort notation: 'gpt-6-luna/extra-high' ou 'gpt-6-luna/xhigh'.
 
 .PARAMETER ReasoningEffort
-    Nível de esforço de raciocínio: 'none', 'minimal', 'low', 'medium', 'high', 'xhigh' (ou 'extra-high'), 'max'.
+    Reasoning effort level: 'none', 'minimal', 'low', 'medium', 'high', 'xhigh' (or 'extra-high'), 'max'.
 
 .PARAMETER OutputSchema
-    Caminho para arquivo JSON Schema para forçar saída estruturada determinística.
+    Path to a JSON Schema file to require deterministic structured output.
 
 .PARAMETER ReviewTarget
-    Alvo do comando review (padrão: '--uncommitted').
+    Review command target (default: '--uncommitted').
 
 .PARAMETER Ephemeral
-    Não persiste sessão de chat/histórico do Codex (padrão: $true).
+    Do not persist the Codex chat session/history (default: $true).
 
 .PARAMETER OutputFile
-    Caminho de saída customizado. Se omitido, usa arquivo temporário e retorna o conteúdo.
+    Custom output path. If omitted, uses a temporary file and returns its contents.
 #>
 [CmdletBinding()]
 param(
@@ -65,13 +65,13 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
-# Localizar binário do Codex
+# Locate the Codex binary
 $codexCmd = Get-Command codex -ErrorAction SilentlyContinue
 if (-not $codexCmd) {
-    throw "O executável 'codex' não foi encontrado no PATH do sistema."
+    throw "The 'codex' executable was not found in the system PATH."
 }
 
-# Suporte à notação combinada 'modelo/esforço' (ex: gpt-6-luna/extra-high)
+# Support combined 'model/effort' notation (e.g., gpt-6-luna/extra-high)
 if ($Model -match '^([^/]+)/([^/]+)$') {
     $Model = $Matches[1]
     if (-not $ReasoningEffort) {
@@ -79,7 +79,7 @@ if ($Model -match '^([^/]+)/([^/]+)$') {
     }
 }
 
-# Normalizar reasoning effort (aliases em inglês e português para os enums nativos da OpenAI)
+# Normalize reasoning effort (English and Portuguese aliases to native OpenAI enums)
 if ($ReasoningEffort) {
     $cleanEffort = $ReasoningEffort.ToLower().Trim()
     switch ($cleanEffort) {
@@ -96,7 +96,7 @@ if ($ReasoningEffort) {
 
 if (-not $ReasoningEffort) { $ReasoningEffort = 'low' }
 
-# Verificar se estamos dentro de um repositório git
+# Check whether we are inside a Git repository
 $isGitRepo = $false
 try {
     $gitStatus = & git rev-parse --is-inside-work-tree 2>$null
@@ -107,7 +107,7 @@ try {
     $isGitRepo = $false
 }
 
-# Gerenciar arquivo temporário de saída
+# Manage the temporary output file
 $tempFileCreated = $false
 if (-not $OutputFile) {
     $OutputFile = [System.IO.Path]::GetTempFileName()
@@ -117,7 +117,7 @@ if (-not $OutputFile) {
 try {
     if ($Mode -eq 'Review') {
         if (-not $isGitRepo) {
-            throw "O modo 'Review' exige que o diretório atual seja um repositório Git válido."
+            throw "The 'Review' mode requires the current directory to be a valid Git repository."
         }
         $argsList = @('review')
         $argsList += @('-c', "model=`"$Model`"", '-c', "model_reasoning_effort=`"$ReasoningEffort`"")
@@ -136,7 +136,7 @@ try {
     }
 
     if ([string]::IsNullOrWhiteSpace($Prompt)) {
-        throw "O parâmetro -Prompt é obrigatório para o modo '$Mode'."
+        throw "The -Prompt parameter is required for mode '$Mode'."
     }
 
     $argsList = @('exec')
@@ -147,7 +147,7 @@ try {
         }
         'WorktreeWrite' {
             if (-not $isGitRepo) {
-                throw "O modo 'WorktreeWrite' exige que o diretório atual seja um repositório Git válido."
+                throw "The 'WorktreeWrite' mode requires the current directory to be a valid Git repository."
             }
             $argsList += @('--worktree', '--approve-for-me')
         }
@@ -156,7 +156,7 @@ try {
         }
     }
 
-    # Se não for um repositório git e não for worktree, adiciona flag para ignorar checagem
+    # Outside a Git repository, skip the check unless using a worktree
     if (-not $isGitRepo -and $Mode -ne 'WorktreeWrite') {
         $argsList += '--skip-git-repo-check'
     }
@@ -165,7 +165,7 @@ try {
         $argsList += '--ephemeral'
     }
 
-    # Configuração de Modelo e Raciocínio
+    # Model and reasoning configuration
     if ($Model) {
         $argsList += @('-c', "model=`"$Model`"")
     }
@@ -179,7 +179,7 @@ try {
     }
 
     $argsList += @('-o', $OutputFile)
-    $argsList += '-' # Instruções passadas via stdin para evitar truncamento e hangs
+    $argsList += '-' # Pass instructions via stdin to avoid truncation and hangs
 
     $prevEAP = $ErrorActionPreference
     $ErrorActionPreference = 'Continue'
@@ -197,7 +197,7 @@ try {
             return ""
         }
     } else {
-        throw "Codex não produziu o arquivo de saída esperado: $OutputFile"
+        throw "Codex did not produce the expected output file: $OutputFile"
     }
 }
 finally {

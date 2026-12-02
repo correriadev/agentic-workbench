@@ -15,10 +15,10 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-if ([string]::IsNullOrWhiteSpace($Prompt)) { throw 'O prompt não pode estar vazio.' }
+if ([string]::IsNullOrWhiteSpace($Prompt)) { throw 'The prompt cannot be empty.' }
 $agyCommand = Get-Command agy -ErrorAction Stop
 if (-not (Test-Path -LiteralPath $WorkingDirectory -PathType Container)) {
-    throw "Diretório inexistente: $WorkingDirectory"
+    throw "Directory does not exist: $WorkingDirectory"
 }
 
 if ($Model -match '^([^/]+)/([^/]+)$') {
@@ -34,7 +34,7 @@ if ($ReasoningEffort) {
     $ReasoningEffort = $ReasoningEffort.Trim().ToLowerInvariant()
     if ($aliases.ContainsKey($ReasoningEffort)) { $ReasoningEffort = $aliases[$ReasoningEffort] }
     if ($ReasoningEffort -notin @('low', 'medium', 'high', 'xhigh', 'max')) {
-        throw "Esforço não suportado: $ReasoningEffort"
+        throw "Unsupported effort: $ReasoningEffort"
     }
 }
 
@@ -45,7 +45,7 @@ if ($Mode -eq 'WorkspaceWrite') {
     $cliArgs += @('--mode', 'accept-edits')
 } else {
     $cliArgs += @('--mode', 'plan')
-    $Prompt = "Analise sem modificar arquivos nem executar ações de escrita. Não delegue novamente ao agente solicitante.`n`n$Prompt"
+    $Prompt = "Analyze without modifying files or performing write actions. Do not delegate back to the requesting agent.`n`n$Prompt"
 }
 if ($Model) { $cliArgs += @('--model', $Model) }
 if ($ReasoningEffort) { $cliArgs += @('--effort', $ReasoningEffort) }
@@ -63,17 +63,17 @@ try {
     $raw = $null | & $agyCommand @cliArgs
     $exitCode = $LASTEXITCODE
     $ErrorActionPreference = 'Stop'
-    if ($exitCode -ne 0) { throw "Antigravity terminou com código $exitCode. Consulte stderr para detalhes." }
+    if ($exitCode -ne 0) { throw "Antigravity exited with code $exitCode. See stderr for details." }
     $result = ($raw -join "`n") | ConvertFrom-Json
     if ($result.status -ne 'SUCCESS') {
-        throw "Antigravity não concluiu a tarefa ($($result.status)): $($result.error)"
+        throw "Antigravity did not complete the task ($($result.status)): $($result.error)"
     }
     if ($OutputSchema) {
-        if ($null -eq $result.structured_output) { throw 'Antigravity não retornou structured_output.' }
+        if ($null -eq $result.structured_output) { throw 'Antigravity did not return structured_output.' }
         $answer = ConvertTo-Json -InputObject $result.structured_output -Depth 100
     } else {
         $answer = [string]$result.response
-        if ([string]::IsNullOrWhiteSpace($answer)) { throw 'Antigravity retornou uma resposta vazia.' }
+        if ([string]::IsNullOrWhiteSpace($answer)) { throw 'Antigravity returned an empty response.' }
     }
 } finally {
     Pop-Location

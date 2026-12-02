@@ -1,35 +1,35 @@
 <#
 .SYNOPSIS
-    Wrapper de alta performance e ciclo de vida estritamente controlado para o OpenCode CLI.
+    High-performance wrapper with a strictly controlled lifecycle for the OpenCode CLI.
 
 .DESCRIPTION
-    Inicia o daemon 'opencode serve --port 4096' sob demanda em background,
-    cria uma sessão isolada, executa o prompt com o modelo e variant (reasoning effort) desejados,
-    extrai o texto limpo da resposta e garante a destruição imediata de todos os processos do OpenCode
-    ao final da execução.
+    Starts the 'opencode serve --port 4096' daemon on demand in the background,
+    creates an isolated session, runs the prompt with the requested model and variant (reasoning effort),
+    extracts the clean response text, and ensures immediate termination of all OpenCode processes
+    after execution.
 
 .PARAMETER Prompt
-    Instrução textual para o OpenCode.
+    Text instruction for OpenCode.
 
 .PARAMETER Model
-    Identificador do modelo (ex: 'glm-5.3-flash', 'gpt-6-luna', 'qwen3.8-flash', 'big-pickle').
-    Suporta formato combinado 'modelo/variant' (ex: 'gpt-6-luna/xhigh' ou 'glm-5.3-flash/max').
+    Model identifier (e.g., 'glm-5.3-flash', 'gpt-6-luna', 'qwen3.8-flash', 'big-pickle').
+    Supports combined 'model/variant' notation (e.g., 'gpt-6-luna/xhigh' or 'glm-5.3-flash/max').
 
 .PARAMETER Variant
-    Esforço de raciocínio (reasoning effort) ou variante:
+    Reasoning effort or variant:
     'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'thinking'.
 
 .PARAMETER Agent
-    Agente do OpenCode a ser utilizado (padrão: 'build'). Exemplos: 'build', 'explore', 'software-architect'.
+    OpenCode agent to use (default: 'build'). Examples: 'build', 'explore', 'software-architect'.
 
 .PARAMETER Port
-    Porta do servidor OpenCode (padrão: 4096).
+    OpenCode server port (default: 4096).
 
 .PARAMETER AutoKill
-    Garante que os processos do opencode sejam mortos ao final da resposta (padrão: $true).
+    Ensure OpenCode processes are terminated after the response (default: $true).
 
 .PARAMETER KillOnly
-    Apenas encerra imediatamente qualquer processo residual do opencode no sistema.
+    Only terminate any residual OpenCode processes on the system immediately.
 #>
 [CmdletBinding()]
 param(
@@ -60,7 +60,7 @@ $ErrorActionPreference = 'Stop'
 function Stop-OpenCodeProcesses {
     [CmdletBinding()]
     param()
-    # Mata via Stop-Process e reforça com taskkill /F no Windows
+    # Terminate with Stop-Process and reinforce with taskkill /F on Windows
     try {
         Get-Process -Name "*opencode*" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
     } catch {}
@@ -69,17 +69,17 @@ function Stop-OpenCodeProcesses {
     } catch {}
 }
 
-# Se for apenas para matar os processos residuais
+# If only terminating residual processes
 if ($KillOnly) {
     Stop-OpenCodeProcesses
-    return "Todos os processos do OpenCode foram finalizados com sucesso."
+    return "All OpenCode processes were terminated successfully."
 }
 
 if ([string]::IsNullOrWhiteSpace($Prompt)) {
-    throw "O parâmetro -Prompt é obrigatório quando -KillOnly não for especificado."
+    throw "The -Prompt parameter is required when -KillOnly is not specified."
 }
 
-# Normalizar Model e Variant combinados (ex: gpt-6-luna/xhigh ou opencode-go/gpt-6-luna/xhigh)
+# Normalize combined Model and Variant (e.g., gpt-6-luna/xhigh or opencode-go/gpt-6-luna/xhigh)
 if ($Model -match '^(.*?)/([^/]+)$' -and -not $Variant) {
     $firstPart = $Matches[1]
     $secondPart = $Matches[2]
@@ -91,7 +91,7 @@ if ($Model -match '^(.*?)/([^/]+)$' -and -not $Variant) {
 
 if (-not $Variant) { $Variant = 'high' }
 
-# Normalizar Variant (reasoning effort)
+# Normalize Variant (reasoning effort)
 if ($Variant) {
     $cleanVariant = $Variant.ToLower().Trim()
     switch ($cleanVariant) {
@@ -107,7 +107,7 @@ if ($Variant) {
     }
 }
 
-# Mapear providerID e modelID
+# Map providerID and modelID
 $providerID = 'opencode-go'
 $modelID = $Model
 
@@ -130,7 +130,7 @@ if ($Model -match '^([^/]+)/(.+)$') {
 
 $baseUrl = "http://127.0.0.1:$Port"
 
-# Inicializar servidor headless se necessário
+# Start the headless server if necessary
 $serverRunning = $false
 try {
     $null = Invoke-RestMethod -Uri "$baseUrl/session" -Method Get -TimeoutSec 1 -ErrorAction Stop
@@ -142,7 +142,7 @@ try {
 if (-not $serverRunning) {
     $opencodeCmd = Get-Command opencode -ErrorAction SilentlyContinue
     if (-not $opencodeCmd) {
-        throw "O comando 'opencode' não foi encontrado no PATH do sistema."
+        throw "The 'opencode' command was not found in the system PATH."
     }
     
     Start-Process -FilePath "opencode.cmd" -ArgumentList "serve --port $Port" -WindowStyle Hidden
@@ -159,11 +159,11 @@ if (-not $serverRunning) {
         }
     }
     if (-not $serverRunning) {
-        throw "Não foi possível conectar ao servidor opencode serve na porta $Port."
+        throw "Could not connect to the opencode serve server on port $Port."
     }
 }
 
-# Criar sessão efêmera
+# Create an ephemeral session
 $session = Invoke-RestMethod -Uri "$baseUrl/session" -Method Post -ContentType "application/json" -Body '{}' -TimeoutSec 10
 $sessionId = $session.id
 
@@ -189,7 +189,7 @@ try {
 
     $jsonBody = $bodyObj | ConvertTo-Json -Depth 5
 
-    # Enviar mensagem e capturar a resposta
+    # Send the message and capture the response
     $postResponse = Invoke-RestMethod -Uri "$baseUrl/session/$sessionId/message" -Method Post -ContentType "application/json" -Body $jsonBody -TimeoutSec 600
 
     if ($postResponse -and $postResponse.parts) {
@@ -199,7 +199,7 @@ try {
         }
     }
 
-    # Polling resiliente caso o retorno venha assíncrono
+    # Poll in case the response is asynchronous
     $pollAttempts = 20
     while ($pollAttempts -gt 0) {
         Start-Sleep -Milliseconds 800
@@ -214,15 +214,15 @@ try {
         $pollAttempts--
     }
 
-    throw "Nenhuma resposta de texto retornada pelo OpenCode dentro do limite de tempo."
+    throw "OpenCode returned no text response within the time limit."
 }
 finally {
-    # Limpar a sessão temporária
+    # Clean up the temporary session
     try {
         $null = Invoke-RestMethod -Uri "$baseUrl/session/$sessionId" -Method Delete -TimeoutSec 3 -ErrorAction SilentlyContinue
     } catch {}
 
-    # MATAR O PROCESSO DO OPENCODE GARANTIDAMENTE
+    # Ensure the OpenCode process is terminated
     if ($AutoKill) {
         Stop-OpenCodeProcesses
     }

@@ -20,24 +20,24 @@ index, then relevant source and tests; if unavailable, use the root README,
 manifests and source. Report material gaps. Do not create or update the map
 unless requested; preserve this skill's scope and any supplied exact paths.
 
-Esta skill permite ao Antigravity delegar consultas, tarefas e análises para o **OpenCode AI CLI** instalado localmente no ambiente Windows.
+This skill enables Antigravity to delegate consultations, tasks, and analyses to the locally installed **OpenCode AI CLI** on Windows.
 
-A premissa fundamental desta skill é a **transparência total para o usuário com ciclo de vida rigorosamente controlado**:
-* O usuário faz solicitações em linguagem natural (ex: *"Pergunte ao opencode usando gpt-6-luna/xhigh..."*, *"Peça pro opencode usando deepseek-v4-pro..."*, *"O que o opencode acha dessa função?"*).
-* O Antigravity gerencia a comunicação via API headless local de alta performance, eliminando travamentos de terminal comuns no Windows.
-* **Garantia de Ciclo de Vida:** O processo do OpenCode é iniciado sob demanda e **obrigatoriamente morto ao final de cada uso** (ou lote de consultas), garantindo que nenhum daemon continue rodando indefinidamente em segundo plano.
+The fundamental premise is **full transparency for the user with a strictly controlled lifecycle**:
+* The user makes natural-language requests (e.g., *"Ask OpenCode using gpt-6-luna/xhigh..."*, *"Ask OpenCode using deepseek-v4-pro..."*, *"What does OpenCode think of this function?"*).
+* Antigravity manages communication through a high-performance local headless API, eliminating common Windows terminal hangs.
+* **Lifecycle guarantee:** The OpenCode process starts on demand and **must be terminated after each use** (or batch of queries), ensuring no daemon runs indefinitely in the background.
 
 ---
 
-## 1. Catálogo Completo de Modelos e Esforços (Reasoning Efforts)
+## 1. Complete Model and Reasoning Effort Catalog
 
-Sem escolha explícita, o helper usa `glm-5.3` com esforço `high`. Para `glm-5.3`, `opencode-go` aceita somente `low`, `high`, `max`; `medium` não é suportado. Overrides explícitos prevalecem.
+Without an explicit choice, the helper uses `glm-5.3` with `high` effort. For `glm-5.3`, `opencode-go` accepts only `low`, `high`, and `max`; `medium` is unsupported. Explicit overrides take precedence.
 
-O OpenCode no seu ambiente está conectado aos provedores **`opencode-go`** e **`opencode`** (free). Abaixo está o catálogo completo de todos os modelos disponíveis e suas respectivas variantes de raciocínio suportadas:
+OpenCode in this environment is connected to the **`opencode-go`** and **`opencode`** (free) providers. Below is the full catalog of available models and their supported reasoning variants:
 
-### Modelos do Provedor `opencode-go`
+### Models from Provider `opencode-go`
 
-| Modelo (`modelID`) | Nome Amigável | Esforços de Raciocínio Suportados (`variant`) |
+| Model (`modelID`) | Display Name | Supported Reasoning Efforts (`variant`) |
 | :--- | :--- | :--- |
 | **`gpt-6-luna`** | GPT-6 Luna | `none`, `low`, `medium`, `high`, `xhigh`, `max` |
 | **`gpt-5.6-luna`** | GPT-5.6 Luna | `none`, `low`, `medium`, `high`, `xhigh`, `max` |
@@ -55,13 +55,13 @@ O OpenCode no seu ambiente está conectado aos provedores **`opencode-go`** e **
 | **`qwen3.8-flash`** | Qwen3.8 Flash | `low`, `medium`, `xhigh` |
 | **`qwen3.7-plus`** | Qwen3.7 Plus | `high`, `max` |
 | **`kimi-k3`** | Kimi K3 | `max` |
-| **`kimi-k2.7-code`** | Kimi K2.7 Code | Padrão |
+| **`kimi-k2.7-code`** | Kimi K2.7 Code | Default |
 | **`minimax-m3`** | MiniMax-M3 | `none`, `thinking` |
-| **`minimax-m2.7`** | MiniMax-M2.7 | Padrão |
-| **`mimo-v2.6-pro`** | MiMo-V2.6-Pro | Padrão |
-| **`mimo-v2.6-flash`** | MiMo-V2.6-Flash | Padrão |
-| **`mimo-v2.5-pro`** | MiMo V2.5 Pro | Padrão |
-| **`mimo-v2.5`** | MiMo V2.5 | Padrão |
+| **`minimax-m2.7`** | MiniMax-M2.7 | Default |
+| **`mimo-v2.6-pro`** | MiMo-V2.6-Pro | Default |
+| **`mimo-v2.6-flash`** | MiMo-V2.6-Flash | Default |
+| **`mimo-v2.5-pro`** | MiMo V2.5 Pro | Default |
+| **`mimo-v2.5`** | MiMo V2.5 | Default |
 | **`hy4-preview`** | Hy4 preview | `none`, `high` |
 | **`hy3`** | Hy3 | `none`, `low`, `high` |
 | **`longcat-2.0`** | LongCat-2.0 | `low`, `medium`, `high` |
@@ -70,29 +70,29 @@ O OpenCode no seu ambiente está conectado aos provedores **`opencode-go`** e **
 | **`muse-spark-1.2-contributor`** | Muse Spark 1.2 | `minimal`, `low`, `medium`, `high`, `xhigh` |
 | **`space-bunny`** | Space Bunny | `low`, `medium`, `high`, `xhigh`, `max` |
 
-### Modelos Gratuitos (`opencode`)
+### Free Models (`opencode`)
 
-| Modelo (`modelID`) | Nome Amigável | Esforços de Raciocínio Suportados (`variant`) |
+| Model (`modelID`) | Display Name | Supported Reasoning Efforts (`variant`) |
 | :--- | :--- | :--- |
-| **`big-pickle`** | Big Pickle | Padrão |
+| **`big-pickle`** | Big Pickle | Default |
 | **`exo-free`** | Exo Free | `high` |
 | **`fledge-alpha-free`** | Fledge Alpha Free | `low`, `high`, `max` |
 | **`ling-3.1-flash-free`** | Ling 3.1 Flash Free | `low`, `medium`, `high` |
 | **`ling-3.0-flash-fin-free`** | Ling 3.0 Flash Fin Free | `low`, `medium`, `high` |
 | **`longcat-2.5-preview-free`** | LongCat 2.5 Preview Free | `low`, `medium`, `high` |
-| **`mimo-v2.6-flash-free`** | MiMo-V2.6-Flash Free | Padrão |
+| **`mimo-v2.6-flash-free`** | MiMo-V2.6-Flash Free | Default |
 | **`muse-spark-1.3-contributor-free`** | Muse Spark 1.3 Free | `minimal`, `low`, `medium`, `high`, `xhigh` |
-| **`nemotron-3.5-lightning-free`** | Nemotron 3.5 Lightning | Padrão |
-| **`nemotron-3-ultra-free`** | Nemotron 3 Ultra Free | Padrão |
+| **`nemotron-3.5-lightning-free`** | Nemotron 3.5 Lightning | Default |
+| **`nemotron-3-ultra-free`** | Nemotron 3 Ultra Free | Default |
 | **`space-bunny-free`** | Space Bunny Free | `low`, `medium`, `high`, `xhigh`, `max` |
 
 ---
 
-## 2. Tabela de Equivalência de Reasoning Effort (PT / EN)
+## 2. Reasoning Effort Equivalence Table (PT / EN)
 
-A skill normaliza automaticamente termos em inglês e português:
+The skill automatically normalizes English and Portuguese terms:
 
-| Variant Nativo | Aliases Aceitos na Invocação |
+| Native Variant | Accepted Invocation Aliases |
 | :--- | :--- |
 | `none` | `none`, `nenhum`, `zero`, `off` |
 | `minimal` | `minimal`, `minimo`, `mínimo`, `min` |
@@ -105,26 +105,26 @@ A skill normaliza automaticamente termos em inglês e português:
 
 ---
 
-## 3. Mecânica de Invocação e Controle de Processos
+## 3. Invocation and Process Control
 
-A skill utiliza o script auxiliar [scripts/Invoke-Opencode.ps1](scripts/Invoke-Opencode.ps1). Nos exemplos, `$skillRoot` representa o caminho da pasta desta skill.
+The skill uses [scripts/Invoke-Opencode.ps1](scripts/Invoke-Opencode.ps1). In the examples, `$skillRoot` is the path to this skill directory.
 
-### Exemplo de Chamada com AutoKill (Comportamento Padrão)
+### Example Call with AutoKill (Default Behavior)
 ```powershell
 powershell -ExecutionPolicy Bypass -File "$skillRoot\scripts\Invoke-Opencode.ps1" `
-  -Prompt "Explique a diferença entre mutex e semáforo" `
+  -Prompt "Explain the difference between a mutex and a semaphore" `
   -Model "gpt-6-luna/xhigh"
 ```
 
-### Exemplo com Modelo Gratuito
+### Example with a Free Model
 ```powershell
 powershell -ExecutionPolicy Bypass -File "$skillRoot\scripts\Invoke-Opencode.ps1" `
-  -Prompt "Valide esta expressão regular" `
+  -Prompt "Validate this regular expression" `
   -Model "big-pickle"
 ```
 
-### Forçar Limpeza Manual de Processos Residuais
-Caso necessário, o agente ou você podem forçar a morte imediata de qualquer processo residual do OpenCode a qualquer momento:
+### Force Manual Cleanup of Residual Processes
+If needed, the agent or user can immediately terminate any residual OpenCode processes at any time:
 ```powershell
 powershell -ExecutionPolicy Bypass -File "$skillRoot\scripts\Invoke-Opencode.ps1" -KillOnly
 ```

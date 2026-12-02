@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """
-Sincronizador intencional e controlado de skills para Coding Agents:
+Controlled, intentional skill synchronization for coding agents:
 - Google Antigravity (~/.gemini/config/skills)
 - OpenAI Codex (~/.codex/skills)
 - OpenCode (~/.config/opencode/skills)
 - Claude Code (~/.claude/skills)
 
-Garante espelhamento completo de diretórios (sem resíduos) e purga de skills obsoletas.
+Fully mirrors directories (without leftovers) and removes obsolete skills.
 """
 
 import argparse
@@ -152,12 +152,12 @@ def sync_single_skill(src_dir: pathlib.Path, dst_dir: pathlib.Path, dry_run: boo
                     transformations.append((path.relative_to(src_dir), token, policies[target_name].encode("utf-8")))
 
     existed = dst_dir.exists()
-    action = "Substituir (mirror)" if existed else "Criar"
+    action = "Replace (mirror)" if existed else "Create"
     if transformations:
         names = {t[1].decode() for t in transformations if t[1] in PROVIDER_POLICY_TOKENS}
         token_names = ", ".join(sorted(names))
         files_str = ", ".join(sorted({str(t[0]) for t in transformations}))
-        action += f"; transformar {token_names} -> {target_name} em {files_str}"
+        action += f"; transform {token_names} -> {target_name} in {files_str}"
     if dry_run:
         return action
     if existed:
@@ -170,28 +170,28 @@ def sync_single_skill(src_dir: pathlib.Path, dst_dir: pathlib.Path, dry_run: boo
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Sincronizador canônico de skills para coding agents.")
-    parser.add_argument("--dry-run", action="store_true", help="Simula as ações sem modificar o disco.")
-    parser.add_argument("--skill", type=str, default=None, help="Sincroniza apenas uma skill específica.")
+    parser = argparse.ArgumentParser(description="Canonical skill synchronization for coding agents.")
+    parser.add_argument("--dry-run", action="store_true", help="Preview actions without modifying the disk.")
+    parser.add_argument("--skill", type=str, default=None, help="Synchronize only a specific skill.")
     parser.add_argument("--target", choices=["all", "antigravity", "codex", "opencode", "claude"], default="all",
-                        help="Limita a sincronização a um agente específico.")
-    parser.add_argument("--no-prune", action="store_true", help="Não remove skills obsoletas dos destinos.")
+                        help="Limit synchronization to a specific agent.")
+    parser.add_argument("--no-prune", action="store_true", help="Do not remove obsolete skills from destinations.")
     parser.add_argument("--prune-renamed", action="store_true",
-                        help="Após sincronizar, remove nomes antigos das skills renomeadas selecionadas.")
+                        help="After synchronization, remove old names of selected renamed skills.")
     args = parser.parse_args()
     if args.no_prune and args.prune_renamed:
-        parser.error("--no-prune e --prune-renamed não podem ser usados juntos")
+        parser.error("--no-prune and --prune-renamed cannot be used together")
 
     try:
         sources = get_skill_sources(()) if args.skill else get_skill_sources()
         if args.skill and args.skill not in sources:
             sources = get_skill_sources()
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
-        print(f'Erro: {error}', file=sys.stderr)
+        print(f'Error: {error}', file=sys.stderr)
         sys.exit(1)
     available_skills = sorted(sources)
     if not available_skills:
-        print(f"Erro: Nenhuma skill válida encontrada em {REPO_SKILLS}", file=sys.stderr)
+        print(f"Error: No valid skill found in {REPO_SKILLS}", file=sys.stderr)
         sys.exit(1)
 
     if args.skill:
@@ -201,9 +201,9 @@ def main():
             if args.skill == '100x' or args.skill.startswith('100x-'):
                 component = '100x'
             if component:
-                print(f"Para disponibilizar a skill, execute git submodule update --init -- runtimes/{component}.",
+                print(f"To make the skill available, run git submodule update --init -- runtimes/{component}.",
                       file=sys.stderr)
-            print(f"Erro: Skill '{args.skill}' não encontrada no repositório. Disponíveis:", file=sys.stderr)
+            print(f"Error: Skill '{args.skill}' not found in the repository. Available:", file=sys.stderr)
             for s in available_skills:
                 print(f"  - {s}", file=sys.stderr)
             sys.exit(1)
@@ -214,13 +214,13 @@ def main():
     targets_to_process = TARGETS if args.target == "all" else {args.target: TARGETS[args.target]}
 
     mode_label = "[DRY-RUN] " if args.dry_run else ""
-    print(f"{mode_label}SINCRONIZAÇÃO DE SKILLS ({len(skills_to_sync)} canônica(s))")
+    print(f"{mode_label}SKILL SYNCHRONIZATION ({len(skills_to_sync)} canonical skill(s))")
 
     for target_name, target_dir in targets_to_process.items():
-        print(f"\n-> Destino: {target_name.upper()} ({target_dir})")
+        print(f"\n-> Target: {target_name.upper()} ({target_dir})")
         if not target_dir.exists():
             if args.dry_run:
-                print(f"   [!] Diretório será criado: {target_dir}")
+                print(f"   [!] Directory will be created: {target_dir}")
             else:
                 target_dir.mkdir(parents=True, exist_ok=True)
 
@@ -228,10 +228,10 @@ def main():
             for item in target_dir.iterdir():
                 if item.is_dir() and item.name in OBSOLETE_SKILLS:
                     if args.dry_run:
-                        print(f"   [-] [PRUNE] Removerá obsoleta: {item.name}")
+                        print(f"   [-] [PRUNE] Will remove obsolete skill: {item.name}")
                     else:
                         shutil.rmtree(item)
-                        print(f"   [-] [PRUNED] Removida obsoleta: {item.name}")
+                        print(f"   [-] [PRUNED] Removed obsolete skill: {item.name}")
 
         for skill_name in skills_to_sync:
             src = sources[skill_name]
@@ -245,16 +245,16 @@ def main():
             if new_name not in skills_to_sync or not old.exists():
                 continue
             if old.is_symlink() or not old.is_dir():
-                print(f"   [!] Nome antigo não é diretório seguro: {old_name}; não removido")
+                print(f"   [!] Old name is not a safe directory: {old_name}; not removed")
             elif not args.prune_renamed:
-                print(f"   [!] Nome antigo presente: {old_name} -> {new_name}; use --prune-renamed para removê-lo")
+                print(f"   [!] Old name present: {old_name} -> {new_name}; use --prune-renamed to remove it")
             elif args.dry_run:
-                print(f"   [-] [PRUNE] Removerá nome antigo: {old_name} -> {new_name}")
+                print(f"   [-] [PRUNE] Will remove old name: {old_name} -> {new_name}")
             else:
                 shutil.rmtree(old)
-                print(f"   [-] [PRUNED] Removido nome antigo: {old_name} -> {new_name}")
+                print(f"   [-] [PRUNED] Removed old name: {old_name} -> {new_name}")
 
-    print("\nDry-run concluído." if args.dry_run else "\nSincronização concluída com sucesso.")
+    print("\nDry run completed." if args.dry_run else "\nSynchronization completed successfully.")
 
 
 if __name__ == "__main__":
