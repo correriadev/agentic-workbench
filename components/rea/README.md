@@ -1,25 +1,24 @@
 # REA
 
-O fork `correriadev/rea` mantém o CLI, o servidor MCP, os grafos de
-investigação e as regras de governança. O Workbench usa o bundle de evidências
-produzido pelo REA para inicializar uma suíte independente com o Journey
-Verifier. [Fork do REA](https://github.com/correriadev/rea)
+The `correriadev/rea` fork maintains the CLI, MCP server, investigation graphs,
+and governance rules. Workbench uses the evidence bundle produced by REA to
+initialize an independent suite with Journey Verifier. [REA fork](https://github.com/correriadev/rea)
 
-## Como usar a integração
+## Using the integration
 
-1. Na raiz do Workbench, inicialize o commit fixado com
+1. From the Workbench root, initialize the pinned commit with
    `git submodule update --init --depth 1 -- runtimes/rea`.
-2. Compile o fork e execute o CLI pelo caminho `runtimes/rea/scripts/rea.mjs`.
-   Para MCP, configure o cliente com o Node e o caminho absoluto desse
-   launcher, seguido de `mcp`. [Instalação e configuração](../../docs/adr/guides/REA-INTEGRATION.md)
-3. Gere o bundle durante a análise com `--evidence_output <bundle.json>` e
-   verifique-o com `inspect-evidence-bundle`. Passe o arquivo para
-   `python skills/journey-verifier/scripts/init_suite.py --bundle <bundle.json> <diretório-da-suíte>`.
+2. Build the fork and run the CLI at `runtimes/rea/scripts/rea.mjs`.
+   For MCP, configure the client with Node and the absolute path to that
+   launcher, followed by `mcp`. [Installation and configuration](../../docs/adr/guides/REA-INTEGRATION.md)
+3. Generate the bundle during analysis with `--evidence_output <bundle.json>` and
+   verify it with `inspect-evidence-bundle`. Pass the file to
+   `python skills/journey-verifier/scripts/init_suite.py --bundle <bundle.json> <suite-directory>`.
 
-O teste `test_rea_handoff.py` verifica esse fluxo com o CLI compilado e um
-alvo estático de teste. A suíte gerada ainda precisa das jornadas e das
-asserções que o projeto exige.
+The `test_rea_handoff.py` test verifies this flow with the built CLI and a static
+test target. The generated suite still needs the journeys and assertions the
+project requires.
 
-Evolua o runtime no fork. Depois de validar e integrar a alteração, atualize
-a referência em `runtimes/rea` e repita o teste de entrega de evidências.
-[Atualização dos forks](../../upstreams/README.md)
+Develop the runtime in the fork. After validating and integrating the change,
+update the reference in `runtimes/rea` and repeat the evidence handoff test.
+[Updating forks](../../upstreams/README.md)

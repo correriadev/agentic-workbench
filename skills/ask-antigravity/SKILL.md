@@ -20,61 +20,61 @@ index, then relevant source and tests; if unavailable, use the root README,
 manifests and source. Report material gaps. Do not create or update the map
 unless requested; preserve this skill's scope and any supplied exact paths.
 
-Permite ao Codex ou outro agente delegar tarefas ao **Antigravity CLI (`agy`)** no Windows/PowerShell. Interprete o pedido em linguagem natural, prepare o contexto e apresente uma resposta consolidada; o usuário não precisa conhecer flags ou arquivos temporários.
+Enables Codex or another agent to delegate tasks to the **Antigravity CLI (`agy`)** on Windows/PowerShell. Interpret the natural-language request, prepare context, and present a consolidated response; the user need not know flags or temporary files.
 
-## Preparação
+## Preparation
 
-- Confirme `Get-Command agy` e consulte `agy --help` antes de assumir suporte a flags. Não confunda o CLI `agy` com o launcher do editor `antigravity`.
-- Use a autenticação existente. Se faltar login, informe o bloqueio e oriente a autenticação interativa com `agy`; não copie credenciais nem instale ferramentas automaticamente.
-- Execute no diretório do projeto solicitado. Cada chamada recebe contexto próprio: inclua objetivo, arquivos relevantes, critérios de aceitação e limites da autorização. Não envie segredos.
-- Use [scripts/Invoke-Antigravity.ps1](scripts/Invoke-Antigravity.ps1), resolvendo o caminho a partir da pasta desta skill.
+- Confirm `Get-Command agy` and consult `agy --help` before assuming flags are supported. Do not confuse the `agy` CLI with the `antigravity` editor launcher.
+- Use existing authentication. If login is missing, report the blocker and direct the user to authenticate interactively with `agy`; do not copy credentials or install tools automatically.
+- Run in the requested project directory. Each call receives its own context: include the objective, relevant files, acceptance criteria, and authorization limits. Do not send secrets.
+- Use [scripts/Invoke-Antigravity.ps1](scripts/Invoke-Antigravity.ps1), resolving the path relative to this skill directory.
 
-## Roteamento
+## Routing
 
-| Pedido | Execução |
+| Request | Execution |
 | --- | --- |
-| Consulta, opinião ou análise | `-Mode ReadOnly`: `--mode plan --sandbox` e instrução de não alterar arquivos. |
-| Revisão de código | `-Mode Review`: mesmo modo de planejamento; inclua alvo, base ou diff no prompt. Não existe pressuposto de um subcomando `review`. |
-| Implementação isolada | Crie um Git worktree e execute `-Mode WorkspaceWrite -WorkingDirectory <worktree>`. |
-| Alteração direta autorizada | `-Mode WorkspaceWrite -WorkingDirectory <projeto>`: `--mode accept-edits --sandbox`. |
-| Relatório estruturado | Combine o modo apropriado com `-OutputSchema <schema.json>`; o helper retorna `structured_output` serializado. |
+| Consultation, opinion, or analysis | `-Mode ReadOnly`: `--mode plan --sandbox` and an instruction not to modify files. |
+| Code review | `-Mode Review`: the same planning mode; include the target, base, or diff in the prompt. Do not assume a `review` subcommand exists. |
+| Isolated implementation | Create a Git worktree and run `-Mode WorkspaceWrite -WorkingDirectory <worktree>`. |
+| Authorized direct change | `-Mode WorkspaceWrite -WorkingDirectory <project>`: `--mode accept-edits --sandbox`. |
+| Structured report | Combine the appropriate mode with `-OutputSchema <schema.json>`; the helper returns serialized `structured_output`. |
 
-`ReadOnly` expressa intenção de planejamento; não equivale ao sandbox `read-only` do Codex. `--sandbox` restringe comandos, mas não deve ser apresentado como garantia de isolamento absoluto. Preserve as permissões locais: não use `--dangerously-skip-permissions`, YOLO ou alterações globais para contornar bloqueios. Ferramentas podem ser negadas em headless mesmo quando o processo termina com sucesso; confira avisos em stderr e a completude da resposta.
+`ReadOnly` expresses planning intent; it is not equivalent to the Codex `read-only` sandbox. `--sandbox` restricts commands, but should not be presented as a guarantee of absolute isolation. Preserve local permissions: do not use `--dangerously-skip-permissions`, YOLO, or global changes to bypass restrictions. Tools may be denied in headless mode even if the process succeeds; check stderr warnings and response completeness.
 
-## Modelos e esforço
+## Models and effort
 
-Sem escolha explícita, use `gemini-4-argon` com esforço `low`. O helper passa esses padrões explicitamente. Overrides do usuário prevalecem; consulte `agy models` para verificar disponibilidade.
+Without an explicit choice, use `gemini-4-argon` with `low` effort. The helper passes these defaults explicitly. User overrides take precedence; check `agy models` for availability.
 
-O helper aceita `-Model <slug>`, `-ReasoningEffort low|medium|high|xhigh|max` e a notação `-Model <slug>/extra-high`. Normalize `baixo`, `médio`, `alto`, `extra-high`, `extra-alto` e `máximo`. Um esforço separado prevalece sobre o sufixo. A disponibilidade depende do modelo e da versão instalada; não substitua silenciosamente uma escolha rejeitada.
+The helper accepts `-Model <slug>`, `-ReasoningEffort low|medium|high|xhigh|max`, and `-Model <slug>/extra-high` notation. Normalize `baixo`, `médio`, `alto`, `extra-high`, `extra-alto`, and `máximo`. A separate effort takes precedence over the suffix. Availability depends on the model and installed version; do not silently substitute a rejected choice.
 
-## Exemplos
+## Examples
 
-Nos exemplos, `$skillRoot` representa o caminho absoluto da pasta desta skill.
+In the examples, `$skillRoot` is the absolute path to this skill directory.
 
 ```powershell
 & "$skillRoot\scripts\Invoke-Antigravity.ps1" `
-  -Prompt 'Analise os casos de borda de calculateTax em src/tax.py.' `
-  -Mode ReadOnly -WorkingDirectory 'C:\projetos\app'
+  -Prompt 'Analyze edge cases for calculateTax in src/tax.py.' `
+  -Mode ReadOnly -WorkingDirectory 'C:\projects\app'
 
 & "$skillRoot\scripts\Invoke-Antigravity.ps1" `
-  -Prompt 'Revise o diff não comitado. Informe bugs com arquivo, linha e impacto; não edite arquivos.' `
-  -Mode Review -WorkingDirectory 'C:\projetos\app' -ReasoningEffort high
+  -Prompt 'Review the uncommitted diff. Report bugs with file, line, and impact; do not edit files.' `
+  -Mode Review -WorkingDirectory 'C:\projects\app' -ReasoningEffort high
 
 & "$skillRoot\scripts\Invoke-Antigravity.ps1" `
-  -Prompt 'Liste os riscos do módulo Auth conforme o schema fornecido.' `
-  -OutputSchema 'C:\projetos\risk.schema.json' -WorkingDirectory 'C:\projetos\app'
+  -Prompt 'List the Auth module risks using the provided schema.' `
+  -OutputSchema 'C:\projects\risk.schema.json' -WorkingDirectory 'C:\projects\app'
 ```
 
-O helper fecha stdin, mantém stderr visível, valida código de saída e status JSON, e define um limite de dez minutos. Use `-TimeoutSeconds` para ajustar. `-OutputFile` salva somente uma resposta bem-sucedida em UTF-8. Não continue conversas anteriores automaticamente.
+The helper closes stdin, keeps stderr visible, validates the exit code and JSON status, and sets a ten-minute limit. Adjust it with `-TimeoutSeconds`. `-OutputFile` saves only a successful response as UTF-8. Do not automatically continue previous conversations.
 
-## Implementação isolada
+## Isolated implementation
 
-Escolha um caminho novo fora da árvore atual e um nome de branch livre. Crie o worktree com `git worktree add -b <branch> <caminho> HEAD`, verificando o código de saída. Ele parte de `HEAD`: alterações não commitadas não são transferidas. Se forem necessárias, prepare explicitamente o contexto sem sobrescrever trabalho existente.
+Choose a new path outside the current tree and an unused branch name. Create the worktree with `git worktree add -b <branch> <path> HEAD`, checking the exit code. It starts from `HEAD`: uncommitted changes are not transferred. If needed, explicitly prepare context without overwriting existing work.
 
-Execute o helper com `-Mode WorkspaceWrite` nesse worktree e informe o caminho ao usuário. Inspecione diff e testes antes de integrar. Preserve o worktree se houver falha ou trabalho a revisar. Integre somente dentro da autorização recebida; não remova branches ou worktrees automaticamente. Worktree isola arquivos versionados, não serviços externos nem credenciais.
+Run the helper with `-Mode WorkspaceWrite` in that worktree and tell the user its path. Inspect the diff and tests before integrating. Preserve the worktree if there is a failure or work to review. Integrate only within the authorization given; do not automatically remove branches or worktrees. A worktree isolates tracked files, not external services or credentials.
 
-## Entrega
+## Delivery
 
-Resuma o parecer do Antigravity e identifique modelo/esforço quando solicitados. Separe as conclusões dele da sua avaliação. Para mudanças, informe arquivos, validações executadas e limitações. Não declare testes executados quando ferramentas foram negadas. Em falha, reporte o erro e preserve o trabalho; não repita automaticamente ações com possíveis efeitos externos.
+Summarize Antigravity’s assessment and identify the model and effort when requested. Distinguish its conclusions from your own assessment. For changes, report files, validations performed, and limitations. Do not claim tests ran when tools were denied. On failure, report the error and preserve the work; do not automatically repeat actions that may have external effects.
 
-Referências oficiais: [headless](https://antigravity.google/docs/cli/headless/) e [CLI](https://antigravity.google/docs/cli/reference/). Em divergência, confira o `--help` da instalação local.
+Official references: [headless](https://antigravity.google/docs/cli/headless/) and [CLI](https://antigravity.google/docs/cli/reference/). If they differ, check the local installation’s `--help`.
