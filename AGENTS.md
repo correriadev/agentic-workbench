@@ -1,67 +1,69 @@
 # Agentic Workbench — Agent Instructions (`AGENTS.md`)
 
-Este repositório mantém as skills canônicas em `skills/`, os contratos em `docs/` e as verificações de integração. Cada pasta em `components/` tem um README sobre a integração com seu fork. Os submódulos em `runtimes/` apontam para as revisões dos forks que mantêm o código e seus testes.
+Use US English for repository documentation, skill instructions, examples, and CLI messages. Keep intentional multilingual test inputs and external protocol identifiers intact.
 
-## 1. Princípios de Operação
+This repository maintains the canonical skills in `skills/`, the contracts in `docs/`, and the integration checks. Each directory in `components/` has a README about its fork integration. The submodules in `runtimes/` point to revisions of the forks that maintain the code and its tests.
 
-- **Auto-suficiência das Skills:** Cada skill em `skills/<nome>/SKILL.md` deve ser auto-contida, leve, objetiva e independente de provedor. Não adicione dependências em orquestradores externos removidos nem metadados proprietários.
-- **Origem única.** Edite as quatro skills compartilhadas em `skills/`. Gere as cópias com `python scripts/sync_100x_skills.py --checkout <clone-do-fork-100x>`, regenere o plugin no mesmo clone e valide com `--check`.
-- **Abrangência e evidência:** O ferramental deve apoiar projetos de qualquer tipo de dispositivo eletrônico. Cada projeto deve ter suíte E2E adequada à sua fronteira, sem afirmar cobertura não demonstrada. Análise de legado, migração e paridade são objetivos independentes; não os presuma como etapas obrigatoriamente ligadas.
-- **Atualizações externas.** Reconcilie alterações oficiais no fork correspondente. No Workbench, atualize a referência para o commit validado e teste o fluxo de integração. Consulte [o procedimento de atualização](upstreams/README.md).
-- **Dependências do REA.** O próprio fork mantém as referências das dependências opcionais. Inicialize no checkout do REA apenas as que o provedor selecionado exigir.
-- **Instruções por componente.** Consulte as instruções do fork correspondente antes de alterar o runtime ou executar sua suíte. Teste no Workbench as fronteiras entre ferramentas.
-- **Phone Harness.** Use a skill e o launcher do fork. Mantenha estado e helpers em diretórios externos ao checkout e identifique um telefone ou sessão por processo. O [guia mobile](docs/adr/guides/PHONE-HARNESS.md) cobre a seleção do alvo e as condições de validação.
-- **Contexto do Projeto:** Consulte `.project-mapper/graph.sqlite` com a CLI compatível em modo `--offline` quando disponível. Se o mapa ou a CLI estiver ausente, ilegível ou incompleto, siga `docs/README.md` e seu índice; consulte as fontes e os padrões relevantes em qualquer caso.
-- **Estilo e Postura (Plugins Terceiros):**
-  - **Caveman:** Respostas diretas, sem cerimônia ou *fluff*, preservando toda substância técnica.
-  - **Ponytail:** Menor diff funcional que resolve o problema completo (YAGNI estrito).
-  - **Codebase Memory MCP:** Prefira ferramentas de grafo (`search_graph`, `trace_path`, `get_code_snippet`, `check_index_coverage`) antes de `grep`/busca bruta.
+## 1. Operating Principles
 
-## 2. Pipeline Core de Engenharia
+- **Skill self-sufficiency:** Each skill in `skills/<name>/SKILL.md` must be self-contained, lightweight, focused, and provider-independent. Do not add dependencies on removed external orchestrators or proprietary metadata.
+- **Single source of truth.** Edit the four shared skills in `skills/`. Generate the copies with `python scripts/sync_100x_skills.py --checkout <100x-fork-clone>`, regenerate the plugin in the same clone, and validate with `--check`.
+- **Scope and evidence:** The tooling must support projects for any type of electronic device. Each project must have an E2E suite appropriate to its boundary, without claiming coverage that has not been demonstrated. Legacy analysis, migration, and parity are independent goals; do not assume they are necessarily linked stages.
+- **External updates.** Reconcile official changes in the corresponding fork. In Workbench, update the reference to the validated commit and test the integration flow. See the [update procedure](upstreams/README.md).
+- **REA dependencies.** The fork itself maintains references to optional dependencies. Initialize only those required by the selected provider in the REA checkout.
+- **Component instructions.** Consult the corresponding fork's instructions before changing the runtime or running its suite. Test the boundaries between tools in Workbench.
+- **Phone Harness.** Use the fork's skill and launcher. Keep state and helpers in directories outside the checkout, and identify one phone or session per process. The [mobile guide](docs/adr/guides/PHONE-HARNESS.md) covers target selection and validation conditions.
+- **Project context:** Consult `.project-mapper/graph.sqlite` with the compatible CLI in `--offline` mode when available. If the map or CLI is missing, unreadable, or incomplete, follow `docs/README.md` and its index; consult relevant sources and patterns in all cases.
+- **Style and posture (third-party plugins):**
+  - **Caveman:** Direct responses without ceremony or fluff, preserving all technical substance.
+  - **Ponytail:** The smallest functional diff that solves the whole problem (strict YAGNI).
+  - **Codebase Memory MCP:** Prefer graph tools (`search_graph`, `trace_path`, `get_code_snippet`, `check_index_coverage`) over `grep` or raw search.
 
-Quando executar tarefas de desenvolvimento de software usando as skills deste repositório:
+## 2. Core Engineering Pipeline
 
-1. **Descoberta (Opcional):** Use `skills/brainstorming/SKILL.md` ou `skills/pbb-design/SKILL.md` para clarificar escopo aberto.
-2. **Planejamento:** Use `skills/new-scope/SKILL.md` para registrar a especificação e `skills/qa-scope/SKILL.md` em modo `plan` para as evidências de aceitação. New Scope gera `SCOPE.md` de `context.sqlite`; sem esse banco, QA Scope pode criar um escopo independente. Reconcilie as revisões e publique a projeção de tarefas para Execute Scope.
-3. **Construção:** Use `skills/execute-scope/SKILL.md` para consultar o contexto do projeto, verificar RED antes de GREEN e executar as verificações de evidência planejadas.
-4. **Validação:** Use `skills/qa-scope/SKILL.md` em modo `check` para julgar as evidências do candidato contra `qa.json`. Use `skills/the-grumpy-tech-lead/SKILL.md` para revisão arquitetural independente.
-5. **Memória do Projeto:** Use `skills/project-memory/SKILL.md` para sincronizar `docs/` (`.digest.md`, `.graph.json`, ADRs).
+When performing software development tasks using the skills in this repository:
 
-## 3. Comandos de Verificação do Repositório
+1. **Discovery (optional):** Use `skills/brainstorming/SKILL.md` or `skills/pbb-design/SKILL.md` to clarify an open scope.
+2. **Planning:** Use `skills/new-scope/SKILL.md` to record the specification and `skills/qa-scope/SKILL.md` in `plan` mode for acceptance evidence. New Scope generates `SCOPE.md` from `context.sqlite`; without that database, QA Scope can create a standalone scope. Reconcile the revisions and publish the task projection for Execute Scope.
+3. **Build:** Use `skills/execute-scope/SKILL.md` to consult project context, verify RED before GREEN, and run the planned evidence checks.
+4. **Validation:** Use `skills/qa-scope/SKILL.md` in `check` mode to judge the candidate's evidence against `qa.json`. Use `skills/the-grumpy-tech-lead/SKILL.md` for independent architectural review.
+5. **Project memory:** Use `skills/project-memory/SKILL.md` to synchronize `docs/` (`.digest.md`, `.graph.json`, ADRs).
+
+## 3. Repository Verification Commands
 
 ```powershell
-# Regenerar grafo de documentação (project-memory)
+# Regenerate the documentation graph (project-memory)
 python skills/project-memory/scripts/generate_docs_graph.py docs
 
-# Validar ontologia e documentos em docs/
+# Validate the ontology and documents in docs/
 python skills/project-memory/scripts/validate_ontology.py docs
 
-# Validar referências Git e, quando 100x estiver inicializado, suas skills
+# Validate Git references and, when 100x is initialized, its skills
 python scripts/check_upstreams.py
 python scripts/sync_100x_skills.py --check
 
-# Verificar a adaptação mobile sem aparelho ou conta cloud
+# Verify the mobile adapter without a device or cloud account
 python -m unittest discover -s tests -p 'test_phone_harness_adapter.py'
 ```
 
-## 4. Sincronização de Skills para Coding Agents
+## 4. Skill Synchronization for Coding Agents
 
-Quando o usuário solicitar instalar, atualizar ou propagar skills para seus ambientes locais (Antigravity, Codex, OpenCode ou Claude), utilize o script dedicado:
+When the user asks to install, update, or propagate skills to their local environments (Antigravity, Codex, OpenCode, or Claude), use the dedicated script:
 
 ```powershell
-# Simular alterações sem modificar o disco
+# Preview changes without modifying the disk
 python scripts/sync_skills.py --dry-run
 
-# Sincronizar todas as skills canônicas para todos os 4 ambientes
+# Synchronize all canonical skills to all four environments
 python scripts/sync_skills.py
 
-# Sincronizar apenas uma skill específica
-python scripts/sync_skills.py --skill <nome-da-skill>
+# Synchronize only one specific skill
+python scripts/sync_skills.py --skill <skill-name>
 
-# Sincronizar para um agente específico (ex: antigravity, codex, opencode, claude)
-python scripts/sync_skills.py --target <agente>
+# Synchronize to a specific agent (e.g., antigravity, codex, opencode, claude)
+python scripts/sync_skills.py --target <agent>
 ```
 
-Não use git hooks automáticos para deploy de skills; a sincronização deve ser sempre uma ação intencional.
+Do not use automatic Git hooks to deploy skills; synchronization must always be an intentional action.
 
-- A Execute Scope pode implementar, criar verificações ou rodar procedimentos existentes. Em modo direto, apresenta o plano antes de escrever ou causar efeitos no ambiente. Em modo planejado, mapeia `evidence_checks` às obrigações de `qa.json.contract` e registra observações e falhas em `tasks.json`.
+- Execute Scope can implement changes, create checks, or run existing procedures. In direct mode, it presents the plan before writing or causing effects in the environment. In planned mode, it maps `evidence_checks` to the obligations in `qa.json.contract` and records observations and failures in `tasks.json`.

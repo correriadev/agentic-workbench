@@ -5,7 +5,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(dirname "$SCRIPT_DIR")"
 cd "$ROOT_DIR"
 
-echo "Iniciando simplificacao estrutural em: $ROOT_DIR"
+echo "Starting structural simplification in: $ROOT_DIR"
 
 if [ -d "skills/authored" ]; then
   for s in autonomous-orchestrator memory-context horizon-deliberator integrar-temenos level-graduator; do
@@ -19,7 +19,7 @@ if [ -d "skills/authored" ]; then
     [ -d "$dir" ] || continue
     name="$(basename "$dir")"
     if [ ! -e "skills/$name" ]; then
-      echo "Movendo skill para raiz de skills/: $name"
+      echo "Moving skill to the root of skills/: $name"
       git mv "$dir" "skills/$name" 2>/dev/null || mv "$dir" "skills/$name"
     fi
   done
@@ -60,11 +60,11 @@ PATHS_TO_REMOVE=(
 
 for rel_path in "${PATHS_TO_REMOVE[@]}"; do
   if [ -e "$rel_path" ]; then
-    echo "Removendo: $rel_path"
+    echo "Removing: $rel_path"
     git rm -rf "$rel_path" 2>/dev/null || true
     rm -rf "$rel_path" 2>/dev/null || true
-    echo "Removido: $rel_path"
+    echo "Removed: $rel_path"
   fi
 done
 
-echo "Simplificacao concluida com sucesso."
+echo "Simplification completed successfully."

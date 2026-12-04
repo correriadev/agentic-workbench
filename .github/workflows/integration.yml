@@ -21,6 +21,9 @@ jobs:
         run: |
           python scripts/check_upstreams.py
           python scripts/sync_skills.py --dry-run --no-prune
+      - name: Check the Antigravity wrapper offline
+        shell: pwsh
+        run: ./skills/ask-antigravity/scripts/Test-Invoke-Antigravity.ps1
       - name: Test Workbench contracts
         run: |
           python -m unittest discover -s tests
@@ -32,7 +35,8 @@ jobs:
           python -m unittest discover -s skills/journey-verifier/tests
           python skills/project-memory/scripts/validate_ontology.py docs
 
-  100x:
+  runtime-100x:
+    name: 100x
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

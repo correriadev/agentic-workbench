@@ -2,8 +2,8 @@
 """
 generate_docs_graph.py
 ----------------------
-Extrai o grafo de relacionamentos dos arquivos Markdown em `docs/`
-e gera/atualiza o arquivo `docs/.graph.json` de forma compacta e token-optimized.
+Extracts the relationship graph from Markdown files in `docs/`
+and creates or updates `docs/.graph.json` in a compact, token-optimized format.
 """
 
 import os
@@ -77,7 +77,7 @@ def parse_markdown_file(file_path: Path, base_dir: Path):
         if not isinstance(frontmatter, dict):
             raise ValueError(f"YAML frontmatter must be an object in {file_path}")
 
-    # Extrair título principal (# Title)
+    # Extract the main title (# Title)
     title = file_path.stem.replace("_", " ").replace("-", " ").title()
     title_match = re.search(r"^#\s+(.+)$", content, re.MULTILINE)
     if title_match:
@@ -114,7 +114,7 @@ def parse_markdown_file(file_path: Path, base_dir: Path):
     }
 
     edges = []
-    # 1. Processar edges do YAML frontmatter
+    # 1. Process edges from YAML frontmatter
     fm_edges = frontmatter.get("edges", [])
 
     if doc_type == "feature":
@@ -323,7 +323,7 @@ def main():
     docs_path = Path(sys.argv[1]) if len(sys.argv) > 1 else Path("docs")
     
     if not docs_path.exists():
-        print(f"Erro: Diretório '{docs_path}' não encontrado.", file=sys.stderr)
+        print(f"Error: Directory '{docs_path}' not found.", file=sys.stderr)
         sys.exit(1)
 
     output_file = docs_path / ".graph.json"

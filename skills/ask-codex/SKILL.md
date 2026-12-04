@@ -20,119 +20,119 @@ index, then relevant source and tests; if unavailable, use the root README,
 manifests and source. Report material gaps. Do not create or update the map
 unless requested; preserve this skill's scope and any supplied exact paths.
 
-Esta skill permite ao Antigravity orquestrar e delegar tarefas ao **OpenAI Codex CLI (`codex-cli`)** instalado localmente no ambiente Windows.
+This skill enables Antigravity to orchestrate and delegate tasks to the locally installed **OpenAI Codex CLI (`codex-cli`)** on Windows.
 
-A premissa fundamental desta skill é a **transparência total para o usuário**:
-* O usuário não precisa conhecer comandos de terminal, flags (`--sandbox`, `--worktree`, `--approve-for-me`, `-c model=...`), pipes de PowerShell ou arquivos temporários.
-* O usuário faz solicitações em linguagem natural (ex: *"Pergunte ao codex o que ele acha dessa função"*, *"Peça pro codex revisar minhas alterações usando gpt-6-luna/extra-high"*, *"Manda o codex refatorar essa rotina de forma isolada"*).
-* O Antigravity interpreta a intenção, identifica o modelo e esforço de raciocínio desejados, seleciona o perfil técnico de execução adequado, gerencia a chamada em background e entrega uma resposta clara, consolidada e acionável.
+The fundamental premise of this skill is **full transparency for the user**:
+* The user need not know terminal commands, flags (`--sandbox`, `--worktree`, `--approve-for-me`, `-c model=...`), PowerShell pipes, or temporary files.
+* The user makes natural-language requests (e.g., *"Ask Codex what it thinks of this function"*, *"Ask Codex to review my changes using gpt-6-luna/extra-high"*, *"Have Codex refactor this routine in isolation"*).
+* Antigravity interprets intent, identifies the requested model and reasoning effort, selects the appropriate execution profile, manages the background call, and delivers a clear, consolidated, actionable response.
 
 ---
 
-## 1. Matriz de Interpretação e Roteamento de Intenção
+## 1. Intent Interpretation and Routing Matrix
 
-Quando o usuário pedir interação com o Codex, analise a intenção e selecione o perfil técnico correspondente:
+When the user requests interaction with Codex, analyze the intent and select the corresponding execution profile:
 
-| Intenção do Usuário | Exemplo de Pedido | Perfil Técnico | Mecânica CLI |
+| User Intent | Example Request | Execution Profile | CLI Mechanics |
 | :--- | :--- | :--- | :--- |
-| **Consulta / Opinião / Análise** | *"Pergunte ao codex se essa lógica tem falhas"*, *"O que o codex acha de..."* | **ReadOnly** | `--sandbox read-only --ephemeral` |
-| **Revisão de Código** | *"Peça pro codex revisar meu diff"*, *"Manda o codex auditar os arquivos não comitados"* | **Review** | `codex review --uncommitted` |
-| **Implementação / Refatoração Experimental** | *"Peça pro codex implementar a função X isoladamente"*, *"Manda o codex refatorar isso"* | **WorktreeWrite** (Isolado) | `--worktree --sandbox workspace-write --approve-for-me` |
-| **Alteração Direta (Autorizada)** | *"Peça pro codex aplicar a correção diretamente no código"* | **WorkspaceWrite** | `--sandbox workspace-write --approve-for-me` |
-| **Diagnóstico Estruturado** | *"Peça pro codex um relatório JSON de vulnerabilidades"* | **Structured JSON** | `--output-schema <schema.json> -o <out.json>` |
+| **Consultation / Opinion / Analysis** | *"Ask Codex whether this logic has flaws"*, *"What does Codex think of..."* | **ReadOnly** | `--sandbox read-only --ephemeral` |
+| **Code Review** | *"Ask Codex to review my diff"*, *"Have Codex audit the uncommitted files"* | **Review** | `codex review --uncommitted` |
+| **Experimental Implementation / Refactoring** | *"Ask Codex to implement function X in isolation"*, *"Have Codex refactor this"* | **WorktreeWrite** (Isolated) | `--worktree --sandbox workspace-write --approve-for-me` |
+| **Direct Change (Authorized)** | *"Ask Codex to apply the fix directly to the code"* | **WorkspaceWrite** | `--sandbox workspace-write --approve-for-me` |
+| **Structured Diagnosis** | *"Ask Codex for a JSON vulnerability report"* | **Structured JSON** | `--output-schema <schema.json> -o <out.json>` |
 
 ---
 
-## 2. Seleção de Modelos e Esforço de Raciocínio (Reasoning Effort)
+## 2. Model and Reasoning Effort Selection
 
-O usuário pode opcionalmente especificar qual modelo ou perfil de raciocínio o Codex deve utilizar para a tarefa.
+The user may specify which model or reasoning profile Codex should use for the task.
 
-### Valores Padrão do Ambiente
-* **Modelo Padrão:** `gpt-6.1-sol`, passado explicitamente pelo helper.
-* **Esforço de Raciocínio Padrão:** `low`.
+### Environment Defaults
+* **Default model:** `gpt-6.1-sol`, passed explicitly by the helper.
+* **Default reasoning effort:** `low`.
 
-### Modelos Disponíveis
-* `gpt-6.1-sol` (padrão)
+### Available Models
+* `gpt-6.1-sol` (default)
 * `gpt-6-luna`
 * `gpt-5.6-sol`
-* Outros modelos suportados pela conta OpenAI do usuário (ex: `o3`).
+* Other models supported by the user’s OpenAI account (e.g., `o3`).
 
-### Níveis de Esforço de Raciocínio (`reasoning.effort`)
-O Codex e a API da OpenAI suportam 7 níveis nativos. A skill mapeia e normaliza aliases em inglês e português automaticamente:
+### Reasoning Effort Levels (`reasoning.effort`)
+Codex and the OpenAI API support seven native levels. The skill automatically maps and normalizes English and Portuguese aliases:
 
-| Nível Nativo (OpenAI/Codex) | Descrição | Aliases Aceitos na Invocação |
+| Native Level (OpenAI/Codex) | Description | Accepted Invocation Aliases |
 | :--- | :--- | :--- |
-| `none` | Desativa o raciocínio estendido | `none`, `nenhum`, `zero`, `off` |
-| `minimal` | Raciocínio mínimo para resposta rápida | `minimal`, `minimo`, `mínimo`, `min` |
-| `low` *(Padrão atual)* | Raciocínio leve (padrão explícito do helper) | `low`, `baixo` |
-| `medium` | Raciocínio equilibrado | `medium`, `medio`, `médio`, `med` |
-| `high` | Raciocínio aprofundado para problemas complexos | `high`, `alto` |
-| `xhigh` | Raciocínio extra-alto para tarefas de alta precisão | `xhigh`, `extra-high`, `extra_high`, `extra-alto`, `extra_alto`, `extra` |
-| `max` | Limite máximo de esforço permitido pelo modelo | `max`, `maximo`, `máximo`, `maximum` |
+| `none` | Disables extended reasoning | `none`, `nenhum`, `zero`, `off` |
+| `minimal` | Minimal reasoning for a quick response | `minimal`, `minimo`, `mínimo`, `min` |
+| `low` *(Current default)* | Light reasoning (the helper’s explicit default) | `low`, `baixo` |
+| `medium` | Balanced reasoning | `medium`, `medio`, `médio`, `med` |
+| `high` | Deep reasoning for complex problems | `high`, `alto` |
+| `xhigh` | Extra-high reasoning for high-precision tasks | `xhigh`, `extra-high`, `extra_high`, `extra-alto`, `extra_alto`, `extra` |
+| `max` | Maximum effort allowed by the model | `max`, `maximo`, `máximo`, `maximum` |
 
-### Notação Combinada em Linguagem Natural
-O usuário pode solicitar diretamente no formato `modelo/esforço`:
-* *"Peça pro codex usando `gpt-6-luna/extra-high`..."*
-* *"Consulte o codex com `o3/high`..."*
+### Combined Notation in Natural Language
+The user can request the `model/effort` format directly:
+* *"Ask Codex using `gpt-6-luna/extra-high`..."*
+* *"Consult Codex using `o3/high`..."*
 
 ---
 
-## 3. Nuances Técnicas no Windows / PowerShell
+## 3. Windows / PowerShell Details
 
 > [!IMPORTANT]
-> **Regra de Ouro do Stdin:** No PowerShell, o `codex exec` entra em bloqueio de terminal (aguardando EOF) se invocado sem pipe ou redirecionamento de entrada. **Nunca** invoque `codex exec` sem fechar o stdin.
+> **Stdin rule:** In PowerShell, `codex exec` blocks the terminal waiting for EOF if invoked without a pipe or input redirection. **Never** invoke `codex exec` without closing stdin.
 
-### Como Invocar
+### Invocation
 
-Sempre utilize uma das duas abordagens abaixo:
+Always use one of the following approaches:
 
-### Opção A: Helper Script Embutido (Recomendado)
-A skill inclui o script auxiliar [scripts/Invoke-Codex.ps1](scripts/Invoke-Codex.ps1). Nos exemplos, `$skillRoot` representa o caminho da pasta desta skill:
+### Option A: Bundled Helper Script (Recommended)
+The skill includes [scripts/Invoke-Codex.ps1](scripts/Invoke-Codex.ps1). In the examples, `$skillRoot` is the path to this skill directory:
 
 ```powershell
-# Consulta Read-Only com modelo padrão
+# Read-only consultation with the default model
 powershell -ExecutionPolicy Bypass -File "$skillRoot\scripts\Invoke-Codex.ps1" `
-  -Prompt "Analise se a função calculateTax possui edge cases não tratados" `
+  -Prompt "Analyze whether calculateTax has unhandled edge cases" `
   -Mode ReadOnly
 
-# Consulta com modelo específico e esforço de raciocínio (notação combinada)
+# Consultation with a specific model and reasoning effort (combined notation)
 powershell -ExecutionPolicy Bypass -File "$skillRoot\scripts\Invoke-Codex.ps1" `
-  -Prompt "Analise a complexidade ciclomática desta rotina" `
+  -Prompt "Analyze the cyclomatic complexity of this routine" `
   -Model "gpt-6-luna/extra-high" `
   -Mode ReadOnly
 
-# Revisão de código não comitado
+# Review uncommitted code
 powershell -ExecutionPolicy Bypass -File "$skillRoot\scripts\Invoke-Codex.ps1" `
   -Mode Review `
   -ReviewTarget "--uncommitted"
 
-# Implementação em Git Worktree descartável (não afeta o branch ativo)
+# Implementation in a disposable Git worktree (does not affect the active branch)
 powershell -ExecutionPolicy Bypass -File "$skillRoot\scripts\Invoke-Codex.ps1" `
-  -Prompt "Adicione validação de entrada e crie testes unitários para o módulo Auth" `
+  -Prompt "Add input validation and create unit tests for the Auth module" `
   -Model "gpt-6-luna" `
   -ReasoningEffort "xhigh" `
   -Mode WorktreeWrite
 ```
 
-### Opção B: Invocação Direta via One-Liner
-Quando invocar diretamente via comando PowerShell:
+### Option B: Direct One-Liner Invocation
+When invoking directly with a PowerShell command:
 
 ```powershell
 $tmp = [System.IO.Path]::GetTempFileName(); `
-"Sua pergunta aqui" | codex exec --skip-git-repo-check --sandbox read-only --ephemeral -c model="gpt-6-luna" -c model_reasoning_effort="xhigh" -o $tmp - 2>$null; `
+"Your question here" | codex exec --skip-git-repo-check --sandbox read-only --ephemeral -c model="gpt-6-luna" -c model_reasoning_effort="xhigh" -o $tmp - 2>$null; `
 Get-Content $tmp -Raw -Encoding UTF8; `
 Remove-Item $tmp -Force
 ```
 
 ---
 
-## 4. Protocolo de Postura e Apresentação de Resultados
+## 4. Approach and Result Presentation
 
-Ao devolver a resposta para o usuário:
+When returning the response to the user:
 
-1. **Síntese Inteligente:** Não exponha logs brutos do terminal, traces do codex ou metadados de subprocesso a menos que relevante. Apresente a análise ou parecer do Codex com clareza (mencionando o modelo utilizado se tiver sido personalizado).
-2. **Sparring Partner / Validação Cruzada:** Como o Codex (GPT) e você (Gemini) são modelos distintos, agregue valor comentando se concorda ou se identificou algum ponto adicional que o Codex não observou.
-3. **Gerenciamento de Worktree (Se aplicável):**
-   * Se o Codex gerou código em um worktree (`WorktreeWrite`), informe ao usuário o que foi produzido.
-   * Inspecione o diff do worktree gerado antes de sugerir a integração com o branch de trabalho.
-   * Pergunte ao usuário se ele deseja aprovar a mesclagem ou descartar o experimento.
+1. **Synthesis:** Do not expose raw terminal logs, Codex traces, or subprocess metadata unless relevant. Present Codex’s analysis or assessment clearly, mentioning the model if customized.
+2. **Sparring Partner / Cross-Validation:** Since Codex (GPT) and you (Gemini) are different models, add value by stating whether you agree or identified an additional point Codex missed.
+3. **Worktree Management (if applicable):**
+   * If Codex generated code in a worktree (`WorktreeWrite`), tell the user what was produced.
+   * Inspect the generated worktree diff before suggesting integration into the working branch.
+   * Ask whether the user wants to approve the merge or discard the experiment.
