@@ -35,6 +35,7 @@ For a focused fix, ask [execute-scope](skills/execute-scope/SKILL.md) to reprodu
 | Plan verification | [qa-scope](skills/qa-scope/SKILL.md) in `plan` mode | Acceptance obligations in `qa.json`, including the observations needed to detect a failure. |
 | Implement and verify | [execute-scope](skills/execute-scope/SKILL.md) | A revision-bound `tasks.json` with execution state, observed results, and blockers. |
 | Assess the candidate | [qa-scope](skills/qa-scope/SKILL.md) in `check` mode | An assessment of whether evidence from the tested candidate satisfies each obligation. |
+| Review the code | [review-scope](skills/review-scope/SKILL.md) | An independent review of the candidate diff against scope, architecture, and engineering practices. |
 
 For example, when a worker retries after losing an acknowledgment, a test can trace the same message ID through redelivery and count the records written by the consumer. The [change contract](docs/adr/ARCHITECTURE.md#change-contract) explains how scope, tasks, and QA evidence stay linked across revisions.
 
@@ -45,7 +46,7 @@ Each link opens the instructions the agent receives. The optional runtimes below
 | Task | Canonical skills |
 | --- | --- |
 | Explore a repository and retain context | [Project Mapper](skills/project-mapper/SKILL.md), [Codebase Memory](skills/codebase-memory/SKILL.md), [Project Memory](skills/project-memory/SKILL.md) |
-| Plan, implement, review, and test | [New Scope](skills/new-scope/SKILL.md), [Execute Scope](skills/execute-scope/SKILL.md), [QA Scope](skills/qa-scope/SKILL.md), [Journey Verifier](skills/journey-verifier/SKILL.md), [The Grumpy Tech Lead](skills/the-grumpy-tech-lead/SKILL.md) |
+| Plan, implement, review, and test | [New Scope](skills/new-scope/SKILL.md), [Execute Scope](skills/execute-scope/SKILL.md), [QA Scope](skills/qa-scope/SKILL.md), [Review Scope](skills/review-scope/SKILL.md), [Journey Verifier](skills/journey-verifier/SKILL.md), [The Grumpy Tech Lead](skills/the-grumpy-tech-lead/SKILL.md) |
 | Investigate a product or design decision | [Brainstorming](skills/brainstorming/SKILL.md), [Decision Sparring](skills/decision-sparring/SKILL.md), [Experiment Design](skills/experiment-design/SKILL.md), [PBB Design](skills/pbb-design/SKILL.md), [Read UI Prototype](skills/read-ui-prototype/SKILL.md), [Researcher](skills/researcher/SKILL.md) |
 | Design prompts and skills | [Prompt Generator](skills/prompt-generator/SKILL.md), [Skill Creator](skills/skill-creator/SKILL.md) |
 | Mentor or delegate work | [Contextual Mentorship](skills/contextual-mentorship/SKILL.md), [Outcome Delegation](skills/outcome-delegation/SKILL.md), [Ask Antigravity](skills/ask-antigravity/SKILL.md), [Ask Claude](skills/ask-claude/SKILL.md), [Ask Codex](skills/ask-codex/SKILL.md), [Ask OpenCode](skills/ask-opencode/SKILL.md) |

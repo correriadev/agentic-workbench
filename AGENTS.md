@@ -26,7 +26,7 @@ When performing software development tasks using the skills in this repository:
 1. **Discovery (optional):** Use `skills/brainstorming/SKILL.md` or `skills/pbb-design/SKILL.md` to clarify an open scope.
 2. **Planning:** Use `skills/new-scope/SKILL.md` to record the specification and `skills/qa-scope/SKILL.md` in `plan` mode for acceptance evidence. New Scope generates `SCOPE.md` from `context.sqlite`; without that database, QA Scope can create a standalone scope. Reconcile the revisions and publish the task projection for Execute Scope.
 3. **Build:** Use `skills/execute-scope/SKILL.md` to consult project context, verify RED before GREEN, and run the planned evidence checks.
-4. **Validation:** Use `skills/qa-scope/SKILL.md` in `check` mode to judge the candidate's evidence against `qa.json`. Use `skills/the-grumpy-tech-lead/SKILL.md` for independent architectural review.
+4. **Validation:** Use `skills/qa-scope/SKILL.md` in `check` mode to judge the candidate's evidence against `qa.json`. Use `skills/review-scope/SKILL.md` for an independent code and scope review. Use `skills/the-grumpy-tech-lead/SKILL.md` for Socratic architectural review.
 5. **Project memory:** Use `skills/project-memory/SKILL.md` to synchronize `docs/` (`.digest.md`, `.graph.json`, ADRs).
 
 ## 3. Repository Verification Commands
