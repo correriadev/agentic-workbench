@@ -1,74 +1,119 @@
+![Pixel-art workshop with a glowing forge, an oscilloscope, and a circuit board on a shared bench beneath the Agentic Workbench title.](assets/cover.png)
+
 # Agentic Workbench
+
+**Engineering skills for OpenAI Codex, Claude Code, OpenCode, and Google Antigravity.**
+
+I built Workbench so a fresh agent session can pick up a change from the repository. It can find the relevant code, read what we agreed to change, and see what the checks observed on the tested version.
+
+[Try direct mode](#quickstart) · [See a handoff](#see-a-handoff) · [Explore the skills](#skills-and-integrations) · [Contribute](#contributing)
 
 [![Workbench integration](https://github.com/correriadev/agentic-workbench/actions/workflows/integration.yml/badge.svg?branch=main)](https://github.com/correriadev/agentic-workbench/actions/workflows/integration.yml)
 
-Agentic Workbench is a collection of engineering skills for **OpenAI Codex, Claude Code, OpenCode, and Google Antigravity**. Use a single skill to investigate a codebase or fix a defect. For changes that span several services, use the planning and QA skills together to record what should happen, which candidate was tested, and what actually happened at each boundary.
+## Quickstart
 
-[Quick start](#quick-start) · [Engineering workflow](#engineering-workflow) · [Skill catalog](#skill-catalog) · [Integrations](#optional-integrations)
-
-## Quick start
-
-From a machine with Git, Python, and your coding agent installed, preview a single skill installation. The integration workflow runs on Python 3.12.
+With Git, Python 3.12 or later, and Codex, install one skill.
 
 ```bash
 git clone https://github.com/correriadev/agentic-workbench.git
 cd agentic-workbench
-python scripts/sync_skills.py --target codex --skill project-mapper --dry-run --no-prune
+python3 scripts/sync_skills.py --target codex --skill execute-scope --no-prune
 ```
 
-Check the destination in the output, then run the same command without `--dry-run`. Replace `codex` with `claude`, `opencode`, or `antigravity` to use another agent. Syncing mirrors the selected skill directory, including removal of stale files inside that copy. Keeping `--no-prune` preserves obsolete sibling skill directories.
+A skill is a folder with a `SKILL.md` that tells the agent how to do a job. The installer mirrors the selected skill and its supporting files into `~/.codex/skills/`. Add `--dry-run` to preview the destination and any replacement. Use `--target claude`, `--target opencode`, or `--target antigravity` for the other agents.
 
-Open the project you want to study in your agent and try:
+Open the Workbench checkout in your agent and ask it to run an existing check.
 
-> Use project-mapper to trace how an incoming request reaches storage. Show the files that support each step and identify any external effects that need runtime evidence.
+> Use Execute Scope in direct mode to run this repository's skill synchronization tests. Show the command and what happened.
 
-To install all available skills for one agent, omit `--skill`. Omitting `--target` selects all four agents. For an existing installation, preview `--prune-renamed` before using it to remove the old `blueprint`, `quality-gate`, and `forge` directories. See the [sync script](scripts/sync_skills.py) for the full set of options.
+Direct mode inspects the project, presents its plan in the session, then runs the check and reports what it observed. Use it the same way to make a focused change or run a procedure in your own project. [Execute Scope](skills/execute-scope/SKILL.md#direct-mode)
 
-## Engineering workflow
+## See a handoff
 
-For a focused fix, ask [execute-scope](skills/execute-scope/SKILL.md) to reproduce the defect, make the change, and rerun the check. Direct execution can start from the request alone. When design decisions or acceptance evidence need to survive across sessions, the skills share artifacts under `docs/specs/<change_id>/`.
+The repository's handoff test uses a sample project with a saved observation of **zero dispatches**. It removes the original checkout and imports the evidence into a second copy.
 
-| Step | Skill | What you get |
-| --- | --- | --- |
-| Understand the system | [project-mapper](skills/project-mapper/SKILL.md) | A queryable project map with source references and recorded gaps. |
-| Define the change | [new-scope](skills/new-scope/SKILL.md) | A specification in `context.sqlite` and its readable `SCOPE.md` summary. |
-| Plan verification | [qa-scope](skills/qa-scope/SKILL.md) in `plan` mode | Acceptance obligations in `qa.json`, including the observations needed to detect a failure. |
-| Implement and verify | [execute-scope](skills/execute-scope/SKILL.md) | A revision-bound `tasks.json` with execution state, observed results, and blockers. |
-| Assess the candidate | [qa-scope](skills/qa-scope/SKILL.md) in `check` mode | An assessment of whether evidence from the tested candidate satisfies each obligation. |
-| Review the code | [review-scope](skills/review-scope/SKILL.md) | An independent review of the candidate diff against scope, architecture, and engineering practices. |
-
-For example, when a worker retries after losing an acknowledgment, a test can trace the same message ID through redelivery and count the records written by the consumer. The [change contract](docs/adr/ARCHITECTURE.md#change-contract) explains how scope, tasks, and QA evidence stay linked across revisions.
-
-## Skill catalog
-
-Each link opens the instructions the agent receives. The optional runtimes below have their own release cycles.
-
-| Task | Canonical skills |
+| What the reviewer has | QA assessment |
 | --- | --- |
-| Explore a repository and retain context | [Project Mapper](skills/project-mapper/SKILL.md), [Codebase Memory](skills/codebase-memory/SKILL.md), [Project Memory](skills/project-memory/SKILL.md) |
-| Plan, implement, review, and test | [New Scope](skills/new-scope/SKILL.md), [Execute Scope](skills/execute-scope/SKILL.md), [QA Scope](skills/qa-scope/SKILL.md), [Review Scope](skills/review-scope/SKILL.md), [Journey Verifier](skills/journey-verifier/SKILL.md), [The Grumpy Tech Lead](skills/the-grumpy-tech-lead/SKILL.md) |
-| Investigate a product or design decision | [Brainstorming](skills/brainstorming/SKILL.md), [Decision Sparring](skills/decision-sparring/SKILL.md), [Experiment Design](skills/experiment-design/SKILL.md), [PBB Design](skills/pbb-design/SKILL.md), [Read UI Prototype](skills/read-ui-prototype/SKILL.md), [Researcher](skills/researcher/SKILL.md) |
-| Design prompts and skills | [Prompt Generator](skills/prompt-generator/SKILL.md), [Skill Creator](skills/skill-creator/SKILL.md) |
-| Mentor or delegate work | [Contextual Mentorship](skills/contextual-mentorship/SKILL.md), [Outcome Delegation](skills/outcome-delegation/SKILL.md), [Ask Antigravity](skills/ask-antigravity/SKILL.md), [Ask Claude](skills/ask-claude/SKILL.md), [Ask Codex](skills/ask-codex/SKILL.md), [Ask OpenCode](skills/ask-opencode/SKILL.md) |
+| The same code, original evidence, and a matching test environment | `PASS` |
+| The imported evidence with the test environment unspecified | `INCONCLUSIVE` |
+| The matching environment with the saved count edited | `INCONCLUSIVE` |
 
-## Optional integrations
-
-| Component | When to initialize it |
-| --- | --- |
-| [REA](components/rea/README.md) | Inspect compiled artifacts and pass an evidence bundle to Journey Verifier. |
-| [100x](components/100x/README.md) | Use the packaged CLI and Claude plugin distribution of the shared engineering skills. |
-| [Phone Harness](components/phone-harness/README.md) | Run a mobile journey against an identified device or session. |
-
-To fetch one runtime at the commit recorded by Workbench, run `git submodule update --init --depth 1 -- runtimes/rea`, substituting `100x` or `phone-harness` as needed. Then follow its component guide. The [upstream maintenance guide](upstreams/README.md) explains how to update a pin and verify the handoff.
-
-## Development
-
-Edit skills in [skills/](skills/). For a change to a shared 100x skill, follow the [distribution guide](components/100x/README.md) so the fork and its packaged plugin receive the same revision. Start local verification from the repository root:
+Run the example from the Workbench root.
 
 ```bash
-python scripts/check_upstreams.py
-python -m unittest discover -s scripts -p 'test_sync_skills.py'
-python skills/project-memory/scripts/validate_ontology.py docs
+python3 -m unittest discover -s skills/qa-scope/tests \
+  -p 'test_candidate_evidence.py' -k test_exported_evidence_survives_relocation -v
 ```
 
-See the [testing guide](docs/adr/TESTS.md) for the full suite and runtime prerequisites. The [documentation index](docs/README.md), [engineering principles](laws-of-software-engineering/), and [contributor instructions](AGENTS.md) cover architecture, design trade-offs, and repository conventions.
+A companion test shows what happens when the agreement changes. A revised scope causes QA to reject the previous assessment. [Evidence handoff](skills/qa-scope/tests/test_candidate_evidence.py#L236) · [Scope revision](skills/new-scope/tests/test_execute_handoff.py#L164)
+
+## How it works
+
+**Project Mapper** links code and behavior to the sources that support them. **Project Memory** keeps a documentation index, a short orientation digest, and links to design decisions. Query a usable project map offline. When the map is unavailable or leaves a gap, follow `docs/README.md` and its index, then confirm the relevant facts in current code and tests. If the project has no docs index, start with its root README, manifests, and source. [Project Mapper](skills/project-mapper/SKILL.md) · [Project Memory](skills/project-memory/SKILL.md) · [Context lookup](skills/execute-scope/references/project-map.md)
+
+```mermaid
+flowchart TD
+    Project["Open the project"] --> Map{"Usable map for this task?"}
+    Map -->|Yes| Graph["Query the project graph offline"]
+    Map -->|Missing or incomplete| Docs["Follow docs/README.md and its index"]
+    Graph --> Source["Confirm in current code and tests"]
+    Docs --> Source
+    Source --> Direct["Direct work"]
+    Source --> Planned["Planned change"]
+```
+
+Use a **planned change** when the next reviewer needs to recover the agreement and test evidence in a fresh session. If your issue and CI already give the reviewer that record, your existing workflow covers the handoff.
+
+```mermaid
+flowchart LR
+    Scope["New Scope"] -->|Agreed behavior| Plan["QA Scope plan"]
+    Plan -->|Required checks| Tasks["Published task plan"]
+    Tasks --> Execute["Execute Scope"]
+    Execute -->|Observations and tested version| Review["QA Scope check"]
+```
+
+New Scope publishes tasks linked to the evidence requirements in `qa.json`. Execute Scope records what it ran, what it observed, and which version it tested in `tasks.json`. QA Scope uses those records to assess the agreed behavior. The reviewer decides whether to accept the change. Install `new-scope` and `qa-scope` using the quickstart command, one `--skill` at a time. [Change contract](docs/adr/ARCHITECTURE.md#change-contract)
+
+### What gets saved
+
+In a project with a published map, maintained docs, and a planned change, the artifacts live alongside the code under review.
+
+```text
+your-project/
+├── .project-mapper/
+│   └── graph.sqlite          Searchable map with code references
+└── docs/
+    ├── README.md             Documentation index and fallback entry point
+    ├── .digest.md            Short orientation for a new session
+    ├── .graph.json           Links between documents and decisions
+    └── specs/<change-id>/
+        ├── context.sqlite    Structured specification for the change
+        ├── SCOPE.md           Human-readable agreement
+        ├── tasks.json         Task plan, observed results, and tested version
+        └── qa.json            Required evidence and assessments
+```
+
+## Skills and integrations
+
+| Need | Start with |
+| --- | --- |
+| Shape an idea or challenge a decision | [Brainstorming](skills/brainstorming/SKILL.md) · [Decision Sparring](skills/decision-sparring/SKILL.md) |
+| Define a comparison before making a choice | [Experiment Design](skills/experiment-design/SKILL.md) |
+| Brief another agent on an outcome and how to verify it | [Outcome Delegation](skills/outcome-delegation/SKILL.md) |
+| Review the implementation against the agreed scope | [Review Scope](skills/review-scope/SKILL.md) |
+
+The integration forks extend what the skills can investigate, verify, or run.
+
+- **REA fork** adds versioned investigation graphs, rules for governing behavior, and portable evidence. Journey Verifier uses a REA evidence bundle to initialize a separate end-to-end suite. [REA integration](components/rea/README.md)
+- **100x fork** packages generated copies of Project Mapper, New Scope, Execute Scope, and QA Scope in the CLI and Claude plugin. Its engineering workflow uses the same scope, task, and QA contracts. [100x integration](components/100x/README.md)
+- **Phone Harness** supplies device observations for checks run through Execute Scope or Journey Verifier. QA Scope can assess the resulting evidence against the planned requirements. [Phone Harness integration](components/phone-harness/README.md)
+
+[Browse all skills](skills/) · [Read the architecture and testing guides](docs/README.md)
+
+## Contributing
+
+Share a reproducible issue with the skill, agent, request, and observed result, or send a focused pull request with the checks you ran. [Open an issue](https://github.com/correriadev/agentic-workbench/issues/new) · [Contribution guide](CONTRIBUTING.md)
+
+## Credits
+
+Workbench maintains the canonical skills and tests the handoffs between components. The optional runtimes are pinned forks of the upstream projects. [REA](https://github.com/morluto/rea) · [100x Engineer Skill](https://github.com/DeadInternetStudios/100x-engineer-skill) · [Phone Harness](https://github.com/phone-harness/phone-harness) · [Fork maintenance](upstreams/README.md)
