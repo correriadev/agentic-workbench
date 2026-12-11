@@ -18,3 +18,7 @@ credentials*
 *.zip
 *.tar.gz
 .cbm-orchestrator/
+/.project-agent/
+/.workbench/
+.DS_Store
+/.codex-attachments/

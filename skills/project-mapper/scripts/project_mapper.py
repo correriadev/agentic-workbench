@@ -2,7 +2,7 @@
 
 import argparse
 from collections import Counter, defaultdict
-from contextlib import closing, contextmanager
+from contextlib import closing, contextmanager, nullcontext
 from fnmatch import fnmatchcase
 from graphlib import TopologicalSorter
 import hashlib
@@ -22,15 +22,16 @@ from extraction_cache import ExtractionCache, extractor_identity, read_cache
 from export_json import write_export
 from multidimensional import PROFILE as STATIC_PROFILE, extract_graph
 from csharp_profile import PROFILE as CSHARP_PROFILE
-from investigation import (compile_investigation, draft_subject_diagnostics, new_plan, validate_discrepancies,
-                           validate_plan, validate_shard)
+from investigation import (compile_investigation, draft_subject_diagnostics, edge_signature, new_plan,
+                           required_projections, requirement_projection, validate_discrepancies, validate_plan,
+                           validate_shard)
 from pipeline import (collect, envelope, final_coverage, load, make_plan, project, review_envelope,
                       reviews, safe_path, save, validate_baseline)
 from python_profile import MANIFEST, PROFILE, Source, extract
 from publication_artifacts import abandoned_stages, legacy_artifacts, publication_workspace, remove_abandoned
 from resolve import reconcile
 from scan_files import (MappingError, canonical, commit_changes, digest, inventory, repository, snapshot_options,
-                        snapshot_reader)
+                        inventory_for_snapshot, snapshot_reader, source_inventory)
 
 
 OUTPUT = '.project-mapper'
@@ -60,8 +61,30 @@ LEGACY_KIND_ALIASES = {
 }
 
 
-def output_paths(root, *, create=False):
-    directory = safe_path(root, OUTPUT, directory=True, create=create)
+def verify_local_state(root):
+    local, metadata = root / '.project-agent', root / '.git'
+    marker = local / 'identity.json'
+    if local.is_symlink() or marker.is_symlink() or not marker.is_file() or metadata.is_symlink():
+        raise MappingError('local state has not been safely prepared')
+    if metadata.is_dir():
+        git_dir = str(metadata.resolve(strict=True))
+    elif metadata.is_file():
+        value = metadata.read_text(encoding='utf-8').strip()
+        if not value.startswith('gitdir: ') or not value[8:].strip():
+            raise MappingError('invalid worktree Git metadata')
+        git_dir = str((root / value[8:].strip()).resolve(strict=True))
+    elif metadata.exists():
+        raise MappingError('invalid checkout Git metadata')
+    else:
+        git_dir = None
+    if json.loads(marker.read_text(encoding='utf-8')) != {'version': 1, 'project_root': str(root), 'git_dir': git_dir}:
+        raise MappingError('local state belongs to a different checkout')
+    if (local / 'map').is_symlink():
+        raise MappingError('local map directory is unsafe')
+
+
+def output_paths(root, *, create=False, output=None):
+    directory = safe_path(root, OUTPUT if output is None else output, directory=True, create=create)
     for file in ('graph.sqlite', 'README.md', 'graph.sqlite-journal', 'graph.sqlite-wal', 'graph.sqlite-shm'):
         path = safe_path(directory, file)
         if file.startswith('graph.sqlite-') and path.exists():
@@ -69,10 +92,20 @@ def output_paths(root, *, create=False):
     return directory, directory / 'graph.sqlite', directory / 'README.md'
 
 
-def run_directory(directory, name):
-    if not RUN.fullmatch(name):
+def run_directory(root, name):
+    stage = Path(name)
+    if stage.is_absolute():
+        from inventory_repo import run_owner
+
+        if stage.resolve() != stage:
+            raise MappingError('use the canonical path of the documentation graph run')
+        owner = run_owner(stage.parent, root)
+        if stage.name != 'run-' + owner['run_id']:
+            raise MappingError('graph run does not belong to the documentation working directory')
+    elif RUN.fullmatch(name):
+        stage = safe_path(output_paths(root)[0], name, directory=True)
+    else:
         raise MappingError('invalid run ID')
-    stage = safe_path(directory, name, directory=True)
     if not stage.is_dir():
         raise MappingError('run directory is unavailable')
     return stage
@@ -133,7 +166,20 @@ def check_graph_pin(stage, graph_path, snapshot):
 
 def start_run(root, commit, *, investigation=False, agent_review=False, multidimensional=False, from_graph=False,
               csharp=False):
-    manifest = inventory(root, commit)
+    combined = False
+    if from_graph:
+        graph_path = output_paths(root)[1]
+        if not graph_path.is_file():
+            raise MappingError('graph-derived investigation requires a published multidimensional graph')
+        opening_stamp = graph_stamp(graph_path)
+        with store.database(graph_path) as connection:
+            published = store.metadata(connection, 'snapshot')['snapshot']
+        if graph_stamp(graph_path) != opening_stamp:
+            raise MappingError('graph changed while reading its scope; retry semantic planning')
+        combined = published.get('scope') == 'source'
+    manifest = inventory(root, commit, skip_dependencies=combined)
+    if combined:
+        manifest = source_inventory(manifest)
     directory, _, _ = output_paths(root, create=True)
     name = 'run-' + uuid4().hex
     stage = safe_path(directory, name, directory=True, create=True)
@@ -152,7 +198,6 @@ def start_run(root, commit, *, investigation=False, agent_review=False, multidim
         if from_graph and not graph_path.exists():
             raise MappingError('graph-derived investigation requires a published multidimensional graph')
         if graph_path.exists():
-            opening_stamp = graph_stamp(graph_path) if from_graph else None
             with store.database(graph_path) as connection:
                 if from_graph and graph_stamp(graph_path) != opening_stamp:
                     raise MappingError('graph changed while opening it; retry semantic planning')
@@ -414,7 +459,7 @@ def role_coverage(connection, node_ids):
 
 
 def check_plan(root, name, *, summary=False, question=None, listing=False, offset=0, limit=50):
-    stage = run_directory(output_paths(root)[0], name)
+    stage = run_directory(root, name)
     manifest, plan = load_run(stage)
     if 'questions' not in plan:
         raise MappingError('check-plan requires a supervisor-led investigation')
@@ -524,8 +569,8 @@ def import_investigation(root, source_root, source_run):
     source_root = repository(source_root)
     if root.resolve() == source_root.resolve():
         raise MappingError('import requires a separate target checkout; the source run remains untouched')
-    source_directory, source_graph, _ = output_paths(source_root)
-    stage = run_directory(source_directory, source_run)
+    _, source_graph, _ = output_paths(source_root)
+    stage = run_directory(source_root, source_run)
     manifest, plan = load_run(stage)
     if 'questions' not in plan or not plan['questions']:
         raise MappingError('source must contain a nonempty investigation plan')
@@ -554,7 +599,7 @@ def import_investigation(root, source_root, source_run):
             raise MappingError('source has a stale or missing accepted shard; review it before import')
     with snapshot_reader(source_root, manifest) as reader:
         investigation_rows(stage, manifest, plan, reader)
-    if manifest != inventory(root, manifest['snapshot']['revision']):
+    if manifest != inventory_for_snapshot(root, manifest['snapshot']):
         raise MappingError('source and target inventories differ; use the exact same snapshot')
     _, target_graph, _ = output_paths(root)
     with store.database(target_graph) as connection:
@@ -576,7 +621,7 @@ def import_investigation(root, source_root, source_run):
             {p.name for p in shards.iterdir()} != set(copied)):
         raise MappingError('source run changed during import; retry against a stable checkpoint')
     result = start_run(root, manifest['snapshot']['revision'], investigation=True, from_graph=True)
-    destination = run_directory(output_paths(root)[0], result['run'])
+    destination = run_directory(root, result['run'])
     generated = load(safe_path(destination, 'plan.json'))
     assigned = {node for question in plan['questions'] for node in question.get('node_ids', [])}
     originally_assigned = assigned.copy()
@@ -892,11 +937,12 @@ def save_static_cache(cache_path, staged_cache, owned_cache):
     return None
 
 
-def map_snapshot(root, commit, csharp, *, refresh=False):
+def map_snapshot(root, commit, csharp, *, refresh=False, manifest=None):
     if csharp:
         from csharp_profile import parser
         parser()  # Check the optional profile before creating any output.
-    manifest = inventory(root, commit)
+    if manifest is None:
+        manifest = inventory(root, commit)
     snapshot = manifest['snapshot']
     directory, graph_path, readme_path = output_paths(root, create=True)
     with write_lock(directory):
@@ -937,11 +983,14 @@ def map_snapshot(root, commit, csharp, *, refresh=False):
                 reason = 'Git ancestry or diff unavailable'
             elif prior_profile != profile:
                 reason = 'extraction profile changed'
+            elif prior_snapshot.get('scope') != snapshot.get('scope'):
+                reason = 'source scope changed'
             else:
                 reason = 'compatible cache unavailable'
         identity = extractor_identity(profile)
         cache_path, old_extracts, owned_cache = cached_extracts(directory, prior_snapshot.get('identity'), identity)
-        incremental = changes is not None and prior_profile == profile and old_extracts is not None
+        incremental = (changes is not None and prior_profile == profile and old_extracts is not None
+                       and prior_snapshot.get('scope') == snapshot.get('scope'))
         cache = ExtractionCache(identity, old_extracts if incremental else None, changes or ())
         with publication_workspace(directory) as workspace:
             stage = None
@@ -958,7 +1007,7 @@ def map_snapshot(root, commit, csharp, *, refresh=False):
             if snapshot['mode'] == 'commit' and owned_cache:
                 staged_cache = safe_path(workspace, 'cache.sqlite')
                 cache.write(staged_cache, snapshot['identity'])
-            if snapshot['mode'] == 'worktree' and manifest != inventory(root):
+            if snapshot['mode'] == 'worktree' and manifest != inventory_for_snapshot(root, snapshot):
                 raise MappingError('input snapshot changed before publication')
             output_paths(root)
             if (graph_stamp(graph_path) if graph_path.exists() else None) != generation:
@@ -995,6 +1044,38 @@ def map_snapshot(root, commit, csharp, *, refresh=False):
                 base_revision=base_revision, changed_paths=len(changes) if changes is not None else None,
                 extracted_files=len(cache.extracted), reused_files=len(cache.reused), removed=removed,
                 **({'cache_warning': cache_warning} if cache_warning else {}), **progress)
+
+
+def map_for_documentation(root, args):
+    from inventory_repo import prepare_documentation, remove_run
+
+    if args.csharp:
+        raise MappingError('the combined graph and documentation workflow uses agent-authored findings')
+    if args.docs_run.is_symlink():
+        raise MappingError('documentation working directory must be a real directory')
+    workspace = args.docs_run.resolve()
+    full_inventory = inventory(root, args.commit, skip_dependencies=True)
+    graph_inventory = source_inventory(full_inventory)
+    owner, documentation = prepare_documentation(root, workspace, full_inventory, requires_graph=True)
+    try:
+        graph_path = output_paths(root)[1]
+        stage = safe_path(workspace, 'run-' + owner['run_id'], directory=True, create=True)
+        shards = safe_path(stage, 'shards', directory=True, create=True)
+        save(stage / 'inventory.json', graph_inventory)
+        save(stage / 'plan.json', new_plan(graph_inventory['snapshot']['identity']))
+        save(stage / 'decisions.json', {})
+        save(stage / 'graph-target.json', {
+            'path': str(graph_path),
+            'stamp': graph_stamp(graph_path) if graph_path.exists() else None,
+            'defer_promotion': True,
+        })
+    except BaseException:
+        remove_run(workspace, root, owner)
+        raise
+    return dict(run=str(stage), snapshot=documentation['snapshot']['basis'], status='pending',
+                plan=str(stage / 'plan.json'), inventory=str(stage / 'inventory.json'), shards=str(shards),
+                decisions=str(stage / 'decisions.json'),
+                documentation={'workdir': str(workspace), 'status': 'pending'})
 
 
 def build_baseline(root, commit):
@@ -1037,9 +1118,26 @@ def cleanup(root, apply=False):
 
 
 def publish(root, name, *, reviewed_english_plan=None):
-    directory, graph_path, readme_path = output_paths(root)
-    stage = run_directory(directory, name)
+    stage = run_directory(root, name)
+    documentation_run = Path(name).is_absolute()
     manifest, plan = load_run(stage)
+    if documentation_run:
+        from inventory_repo import Snapshot, json_bytes, write_atomic
+
+        documentation = Snapshot.open(stage.parent)
+        if not documentation.requires_graph or manifest != source_inventory(documentation.manifest):
+            raise MappingError('graph plan and documentation inventory must share a source snapshot')
+        if 'questions' not in plan or safe_path(stage, 'static-profile.json').exists():
+            raise MappingError('combined publication requires an agent-authored investigation')
+        if not plan['questions']:
+            raise MappingError('add source questions before publishing the combined map')
+        if any(question.get('node_ids') for question in plan['questions']):
+            raise MappingError('use source seeds for combined investigations')
+        target = load(safe_path(stage, 'graph-target.json'))
+        if target['path'] != str(output_paths(root)[1]):
+            raise MappingError('use the same state root that opened the combined run')
+    deferred = documentation_run and target.get('defer_promotion') is True
+    directory, graph_path, readme_path = output_paths(root, create=documentation_run and not deferred)
     replayed_base = None
     if 'questions' in plan:
         check_run_assignments(root, manifest, plan['questions'], stage=stage)
@@ -1049,27 +1147,31 @@ def publish(root, name, *, reviewed_english_plan=None):
                 raise MappingError('review the full current plan with check-plan and pass its fingerprint '
                                    'with --reviewed-english-plan')
             data = investigation_rows(stage, manifest, plan, reader)
+            accepted = json.loads(dict(data['metadata'])['accepted_shards'])
+            if documentation_run:
+                required_projections(plan, accepted)
             profile_path = safe_path(stage, 'static-profile.json')
-            if profile_path.exists():
+            if not documentation_run and profile_path.exists():
                 static_profile = load(profile_path)
                 if not supported_multidimensional_profile(static_profile):
                     raise MappingError('recorded multidimensional profile differs; use the original mapper or rebuild')
                 replayed_base = multidimensional_rows(manifest, multidimensional_plan(manifest, static_profile), reader)
                 data = compose_multidimensional(manifest, reader, data, base=replayed_base)
-                metadata = dict(data['metadata'])
-                metadata['investigation_run'] = canonical(name)
-                data['metadata'] = list(metadata.items())
+            if documentation_run or replayed_base is not None:
+                data['metadata'].append(('investigation_run', canonical(stage.name)))
         elif plan.get('kind') == 'multidimensional':
             data = multidimensional_rows(manifest, plan, reader)
         else:
             data = baseline_rows(stage, manifest, plan, reader)
-    # Coordinate with accept_shard (stage lock) as well as other publishers.
-    with write_lock(directory), write_lock(stage), publication_workspace(directory) as workspace:
-        removed = remove_abandoned(directory, current=workspace)
+    # A staged candidate only writes the owned run. Finalization locks the active graph.
+    staging_root = stage if deferred else directory
+    active_lock = nullcontext() if deferred else write_lock(directory)
+    with active_lock, write_lock(stage), publication_workspace(staging_root) as workspace:
+        removed = remove_abandoned(staging_root, current=workspace)
         candidate, candidate_readme, info, diagnostics = stage_publication(workspace, data)
         graph_assignment = 'questions' in plan and any(item.get('node_ids') for item in plan['questions'])
         candidate_pin = graph_fingerprint(candidate) if graph_assignment else None
-        if manifest != inventory(root, manifest['snapshot']['revision']):
+        if manifest != inventory_for_snapshot(root, manifest['snapshot']):
             raise MappingError('input snapshot changed before publication')
         if 'questions' in plan:
             if load(safe_path(stage, 'plan.json')) != plan:
@@ -1080,7 +1182,6 @@ def publish(root, name, *, reviewed_english_plan=None):
                 with store.database(graph_path) as active:
                     verify(root, active, replayed_base=replayed_base)
             decisions = load(safe_path(stage, 'decisions.json'))
-            accepted = json.loads(dict(data['metadata'])['accepted_shards'])
             if not isinstance(decisions, dict) or set(decisions) != set(accepted):
                 raise MappingError('accepted findings changed during publication; retry with the current decisions')
             questions = question_index(plan)
@@ -1091,12 +1192,31 @@ def publish(root, name, *, reviewed_english_plan=None):
                                                           decisions) != decisions[key]:
                     raise MappingError('accepted findings changed during publication; retry with the current decisions')
         output_paths(root)
-        guard_promotion(graph_path, info)
+        if documentation_run:
+            current_stamp = graph_stamp(graph_path) if graph_path.exists() else None
+            if current_stamp != target['stamp']:
+                if deferred:
+                    raise MappingError('active graph changed during the combined run; open a new run')
+                if current_stamp is None:
+                    raise MappingError('published graph was removed during the combined run')
+                with store.database(graph_path) as current:
+                    active = store.metadata(current, 'investigation_run')
+                if active.get('investigation_run') != stage.name:
+                    raise MappingError('another run published a graph during this investigation')
+        else:
+            guard_promotion(graph_path, info)
         if candidate_pin:
             prior_pin = load(safe_path(stage, 'graph-pin.json'))
             save_graph_pin(stage, dict(snapshot=manifest['snapshot']['identity'], sha256=prior_pin['sha256'],
                                        alternates=[candidate_pin['sha256']], stamp=None))
+        if deferred:
+            graph_path = safe_path(stage, 'candidate.sqlite')
         os.replace(candidate, graph_path)
+        if documentation_run:
+            write_atomic(stage.parent / 'published-graph.json', json_bytes({
+                'path': str(graph_path), 'snapshot': info['snapshot'],
+                'sha256': graph_fingerprint(graph_path)['sha256'],
+            }))
         if candidate_pin:
             # The same run may continue after a progressive publication. Pin
             # the verified candidate before releasing the publication lock.
@@ -1105,14 +1225,15 @@ def publish(root, name, *, reviewed_english_plan=None):
                 raise MappingError('promoted graph changed while publishing')
             save_graph_pin(stage, dict(snapshot=manifest['snapshot']['identity'],
                                        sha256=candidate_pin['sha256'], stamp=promoted_stamp))
-        return publication_result(graph_path, info, data, diagnostics, replace_readme(candidate_readme, readme_path),
-                                  run=stage.name, removed=removed)
+        return publication_result(graph_path, info, data, diagnostics,
+                                  False if deferred else replace_readme(candidate_readme, readme_path),
+                                  run=name, removed=removed, **({'promotion_pending': True} if deferred else {}))
 
 
 def verify(root, connection, *, replayed_base=None):
     store.check_integrity(connection)
     info = store.metadata(connection)
-    manifest = inventory(root, info['snapshot']['revision'])
+    manifest = inventory_for_snapshot(root, info['snapshot'])
     if manifest['snapshot'] != info['snapshot']:
         raise MappingError('current input snapshot differs from published graph')
     if replayed_base is not None:
@@ -1132,12 +1253,10 @@ def verify(root, connection, *, replayed_base=None):
                 if replayed_base is None:
                     replayed_base = multidimensional_rows(manifest, multidimensional_plan(manifest, info['multidimensional_profile']), reader)
                 data = compose_multidimensional(manifest, reader, data, base=replayed_base)
-                if 'investigation_run' in info:
-                    if not RUN.fullmatch(info['investigation_run']):
-                        raise MappingError('invalid recorded investigation run')
-                    metadata = dict(data['metadata'])
-                    metadata['investigation_run'] = canonical(info['investigation_run'])
-                    data['metadata'] = list(metadata.items())
+            if 'investigation_run' in info:
+                if not RUN.fullmatch(info['investigation_run']):
+                    raise MappingError('invalid recorded investigation run')
+                data['metadata'].append(('investigation_run', canonical(info['investigation_run'])))
         elif info['plan'].get('kind') == 'multidimensional':
             if not supported_multidimensional_profile(info['profile']):
                 raise MappingError('recorded multidimensional profile differs; use the original mapper or rebuild')
@@ -1158,7 +1277,7 @@ def verify(root, connection, *, replayed_base=None):
 
 
 def worker_prompt(root, args):
-    stage = run_directory(output_paths(root)[0], args.run)
+    stage = run_directory(root, args.run)
     manifest, plan = load_run(stage)
     if 'questions' not in plan:
         raise MappingError('worker-prompt requires a supervisor-led investigation')
@@ -1220,7 +1339,9 @@ def worker_prompt(root, args):
 
 
 def worker_input(root, args):
-    stage = run_directory(output_paths(root)[0], args.run)
+    from inventory_repo import sensitive_file
+
+    stage = run_directory(root, args.run)
     manifest, plan = load_run(stage, allow_legacy=True)
     if len(args.also) > 7:
         raise MappingError('a read accepts at most eight ranges')
@@ -1243,6 +1364,8 @@ def worker_input(root, args):
                 raise MappingError('input path is outside this worker assignment')
             if path not in reader.entries or not reader.entries[path]['eligible']:
                 raise MappingError('input path is outside eligible inventory')
+            if Path(args.run).is_absolute() and sensitive_file(path):
+                raise MappingError('sensitive file content is outside the combined investigation')
             if start < 1 or not 1 <= count <= 120:
                 raise MappingError('start must be positive and count must be in 1..120')
             if source is None or source.path != path:
@@ -1261,15 +1384,24 @@ def draft_coverage(question, raw, pairs):
     for requirement, claim in pairs:
         if not 1 <= requirement <= len(requirements) or not 1 <= claim <= len(claims):
             raise MappingError('mapping outside the 1-based requirement or claim list')
+        planned, actual = requirements[requirement - 1], claims[claim - 1]
+        if isinstance(planned, dict):
+            if 'edge' not in planned or edge_signature(planned['edge']) != edge_signature(actual):
+                raise MappingError(f"claim does not match typed requirement {planned['id']}")
+            continue
         mapped.add(requirement)
-        mappings.append(dict(requirement=requirements[requirement-1], claim=claims[claim-1]))
+        mappings.append(dict(requirement=planned, claim=actual))
+    for number, requirement in enumerate(requirements, 1):
+        if isinstance(requirement, dict) and (projection := requirement_projection(requirement, raw)):
+            mapped.add(number)
+            mappings.append(dict(requirement=requirement, **projection))
     return dict(status=raw['status'], gap=raw['gap'], mappings=mappings,
                 context_diagnostics=draft_subject_diagnostics(raw),
                 unmapped=[text for i, text in enumerate(requirements, 1) if i not in mapped])
 
 
 def check_shard(root, args):
-    stage = run_directory(output_paths(root)[0], args.run)
+    stage = run_directory(root, args.run)
     manifest, plan = load_run(stage)
     with snapshot_reader(root, manifest) as reader:
         if 'questions' in plan:
@@ -1296,7 +1428,7 @@ def check_shard(root, args):
 
 
 def accept_shard(root, args):
-    stage = run_directory(output_paths(root)[0], args.run)
+    stage = run_directory(root, args.run)
     path = safe_path(stage, 'decisions.json')
     if not path.is_file():
         raise MappingError('accept applies to supervisor-led investigations')
@@ -1313,15 +1445,19 @@ def accept_shard(root, args):
 
 
 def search_inputs(root, args):
-    stage = run_directory(output_paths(root)[0], args.run)
+    from inventory_repo import sensitive_file
+
+    stage = run_directory(root, args.run)
     manifest, _ = load_run(stage, allow_legacy=True)
     if not args.literal or not 1 <= args.limit <= 500:
         raise MappingError('supply a nonempty literal and a result limit in 1..500')
     needle = args.literal.encode()
+    documentation_run = Path(args.run).is_absolute()
     matches, unreadable = [], []
     with snapshot_reader(root, manifest) as reader:
         for path, entry in reader.entries.items():
-            if not entry['eligible'] or (args.glob and not any(fnmatchcase(path, pat) for pat in args.glob)):
+            if (not entry['eligible'] or (documentation_run and sensitive_file(path))
+                    or (args.glob and not any(fnmatchcase(path, pat) for pat in args.glob))):
                 continue
             try:
                 source = Source(reader, path)
@@ -1340,7 +1476,9 @@ def search_inputs(root, args):
 
 
 def python_hints(root, args):
-    stage = run_directory(output_paths(root)[0], args.run)
+    if Path(args.run).is_absolute():
+        raise MappingError('Python extraction is outside the combined investigation')
+    stage = run_directory(root, args.run)
     manifest, _ = load_run(stage, allow_legacy=True)
     if not (args.path.endswith('.py') or args.path == MANIFEST):
         raise MappingError('Python hints support .py files and the root pyproject.toml')
@@ -1351,9 +1489,9 @@ def python_hints(root, args):
 
 
 def graph_for_run(root, run, connection):
-    stage = run_directory(output_paths(root)[0], run)
+    stage = run_directory(root, run)
     manifest, plan = load_run(stage, allow_legacy=True)
-    if manifest['snapshot']['mode'] == 'worktree' and inventory(root, None) != manifest:
+    if manifest['snapshot']['mode'] == 'worktree' and inventory_for_snapshot(root, manifest['snapshot']) != manifest:
         raise MappingError('working-tree snapshot changed; start a new mapping run')
     info = store.metadata(connection, 'snapshot')
     if info.get('snapshot') != manifest['snapshot']:
@@ -1411,7 +1549,7 @@ def graph_unit(root, args, connection):
                       next_edges=(dict(edge_offset=args.edge_offset + args.limit, expect_graph=generation)
                                   if more_edges else None),
                       truncated=more_nodes or more_edges)
-    stage = run_directory(output_paths(root)[0], args.run)
+    stage = run_directory(root, args.run)
     if check_graph_pin(stage, output_paths(root)[1], manifest['snapshot']['identity']) != generation:
         raise MappingError('graph generation changed during graph-unit; restart pagination')
     return result
@@ -1421,6 +1559,8 @@ def arguments():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('repo', type=Path, help='root of the target Git repository')
     parser.add_argument('--offline', action='store_true', help='query an existing graph without invoking Git')
+    parser.add_argument('--state-root', choices=['legacy', 'local'], default='legacy',
+                        help='choose legacy mapper output or an explicitly prepared checkout-local map')
     parser.add_argument('--expect-revision', metavar='COMMIT',
                         help='require this full commit hash in the published graph before querying or verifying it')
     commands = parser.add_subparsers(dest='command', required=True)
@@ -1434,12 +1574,14 @@ def arguments():
     migrate = commands.add_parser('import-run', help='copy and revalidate an investigation into a separate C# checkout')
     migrate.add_argument('--source-repo', type=Path, required=True)
     migrate.add_argument('--source-run', required=True)
-    map_args = commands.add_parser('map', help='publish a multidimensional static map of the snapshot')
+    map_args = commands.add_parser('map', help='map a snapshot or start a combined documentation investigation')
     snapshot_options(map_args)
     map_args.add_argument('--csharp', action='store_true', help='enable the optional pinned C# syntax parser')
-    refresh_args = commands.add_parser('refresh', help='update a committed map using validated Git history')
+    map_args.add_argument('--docs-run', type=Path, help='prepare documentation on the same source snapshot')
+    refresh_args = commands.add_parser('refresh', help='update a static map or start a combined documentation refresh')
     refresh_args.add_argument('--commit', required=True, help='target Git revision to pin and map')
     refresh_args.add_argument('--csharp', action='store_true', help='enable the optional pinned C# syntax parser')
+    refresh_args.add_argument('--docs-run', type=Path, help='prepare documentation on the same source snapshot')
     cleanup_args = commands.add_parser('cleanup', help='list removable publication artifacts')
     cleanup_args.add_argument('--apply', action='store_true', help='remove the listed mapper-owned artifacts')
     snapshot_options(commands.add_parser('build', help='publish the optional static Python baseline'))
@@ -1526,7 +1668,8 @@ def arguments():
     trace.add_argument('--max-nodes', type=int, default=100)
     trace.add_argument('--max-edges', type=int, default=250)
     trace.add_argument('--summary', action='store_true', help='summarize coverage gaps while keeping edge evidence')
-    commands.add_parser('verify', help='check schema, source identity and independently replay claims')
+    verify_args = commands.add_parser('verify', help='check schema, source identity and independently replay claims')
+    verify_args.add_argument('--run', help='verify the staged graph of a combined publication')
     return parser, parser.parse_args()
 
 
@@ -1562,6 +1705,8 @@ def dispatch(root, args):
     if args.command == 'import-run':
         return import_investigation(root, args.source_repo, args.source_run)
     if args.command in {'map', 'refresh'}:
+        if args.docs_run is not None:
+            return map_for_documentation(root, args)
         return map_snapshot(root, args.commit, args.csharp, refresh=args.command == 'refresh')
     if args.command == 'cleanup':
         return cleanup(root, args.apply)
@@ -1587,10 +1732,27 @@ def dispatch(root, args):
     if args.command in ('preflight', 'check-shard'):
         return check_shard(root, args)
     graph_path = output_paths(root)[1]
+    deferred_query = False
+    if args.command in {'node', 'trace', 'verify'} and args.run and Path(args.run).is_absolute():
+        stage = run_directory(root, args.run)
+        target = load(safe_path(stage, 'graph-target.json'))
+        if target['path'] != str(graph_path):
+            raise MappingError('use the same state root that opened the combined run')
+        deferred_query = target.get('defer_promotion') is True
+        if deferred_query:
+            graph_path = safe_path(stage, 'candidate.sqlite')
+    if args.command == 'verify' and args.run and not deferred_query:
+        raise MappingError('verify --run requires the absolute run path of a staged combined publication')
     pinned_query = args.command == 'graph-unit' or (args.command in {'node', 'trace'} and args.run)
-    opening_stamp = graph_stamp(graph_path) if pinned_query else None
+    opening_stamp = graph_stamp(graph_path) if pinned_query or deferred_query else None
+    if args.command == 'verify' and deferred_query:
+        binding = load(safe_path(stage.parent, 'published-graph.json'))
+        fingerprint = graph_fingerprint(graph_path)
+        if binding['path'] != str(graph_path) or binding['sha256'] != fingerprint['sha256']:
+            raise MappingError('staged graph differs from the prepared combined publication')
+        opening_stamp = fingerprint['stamp']
     with store.database(graph_path) as connection:
-        if pinned_query and graph_stamp(graph_path) != opening_stamp:
+        if opening_stamp is not None and graph_stamp(graph_path) != opening_stamp:
             raise MappingError('graph changed while opening query; retry')
         store.check_schema(connection)
         if args.expect_revision:
@@ -1627,7 +1789,7 @@ def dispatch(root, args):
             if args.run:
                 manifest, plan, generation = graph_for_run(root, args.run, connection)
                 result = dict(snapshot=manifest['snapshot'], nodes=store.inspect_node(connection, args.selector))
-                stage = run_directory(output_paths(root)[0], args.run)
+                stage = run_directory(root, args.run)
                 if any(item.get('node_ids') for item in plan.get('questions', [])):
                     if check_graph_pin(stage, output_paths(root)[1], manifest['snapshot']['identity']) != generation:
                         raise MappingError('graph generation changed during node query; retry')
@@ -1643,19 +1805,26 @@ def dispatch(root, args):
             result = store.trace(connection, args.selector, args.direction, args.type, args.depth,
                                  args.max_nodes, args.max_edges, summary=args.summary)
             if args.run:
-                stage = run_directory(output_paths(root)[0], args.run)
+                stage = run_directory(root, args.run)
                 if any(item.get('node_ids') for item in plan.get('questions', [])):
                     if check_graph_pin(stage, output_paths(root)[1], manifest['snapshot']['identity']) != generation:
                         raise MappingError('graph generation changed during trace query; retry')
                 if graph_stamp(graph_path) != opening_stamp:
                     raise MappingError('graph changed during trace query; retry')
             return result
-        return verify(root, connection)
+        result = verify(root, connection)
+        if deferred_query and graph_stamp(graph_path) != opening_stamp:
+            raise MappingError('staged graph changed during verification; retry')
+        return result
 
 
 def main():
+    global OUTPUT
     parser, args = arguments()
     try:
+        if args.state_root == 'local':
+            verify_local_state(args.repo.resolve(strict=True))
+            OUTPUT = '.project-agent/map'
         if args.expect_revision is not None:
             if args.command not in PUBLISHED_QUERIES | {'verify'}:
                 raise MappingError('--expect-revision is supported for published graph queries and verify')

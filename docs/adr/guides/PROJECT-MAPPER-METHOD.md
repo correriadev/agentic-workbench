@@ -7,8 +7,6 @@ tags: [project-mapper, architecture-recovery, discovery, graph]
 edges:
   - relation: references
     target: "adr:project-mapper-research"
-  - relation: references
-    target: "adr:project-mapper-rea"
 updated: 2026-11-19
 ---
 # Architecture Recovery Method
@@ -57,4 +55,3 @@ In [eShop](https://github.com/dotnet/eShop/blob/main/src/Ordering.API/Apis/Order
 ## REFERENCES
 
 - [Project Mapper Research](PROJECT-MAPPER-RESEARCH.md): scope and design conclusion.
-- [REA Evidence, Traversal and Versioning](PROJECT-MAPPER-REA.md): evidence and traversal techniques.

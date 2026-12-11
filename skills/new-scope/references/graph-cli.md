@@ -121,6 +121,9 @@ For explicit formal QA mapping, put `qa_ids` and `evidence_checks` on the task
 node's `details`. Each check needs an `id`, `command`, `qa_ids`, and `files`
 as project-relative references; all QA IDs must identify ready obligations in the
 current `qa.json.contract`. Evidence tasks require at least one mapped check.
+For a planned destination-sensitive write, put the guarded-write declaration
+inside its evidence check. The projection preserves the complete check; its
+linked QA obligation owns the expected identity, provenance and values.
 Reading or running an existing check does not authorize editing its files.
 The exporter leaves an unready task and its dependents in `blocked_tasks`,
 including missing production paths, missing QA mappings or pending obligations;

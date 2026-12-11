@@ -57,6 +57,23 @@ class AcceptanceLinks(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stderr)
                 (self.folder / 'qa.json').unlink()
 
+    def test_standalone_scope_ignores_headings_and_prose_when_checking_coverage(self):
+        (self.folder / 'SCOPE.md').write_text(
+            '# Payment\n## Acceptance criteria\nA service accepts payments.\n'
+            'Architecture remains unchanged.\nA1 Payment succeeds.\nR1 Duplicate.\n')
+        result = self.call(QA, 'qa-plan', '--expect', 'absent', payload=self.contract('A1'))
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_standalone_scope_accepts_a_named_criterion(self):
+        (self.folder / 'SCOPE.md').write_text('- **A-CANCEL** — Payment cancels.\nR1 Duplicate.\n')
+        result = self.call(QA, 'qa-plan', '--expect', 'absent', payload=self.contract('A-CANCEL'))
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_standalone_scope_keeps_legacy_named_criteria(self):
+        (self.folder / 'SCOPE.md').write_text('AName Payment succeeds.\nR1 Duplicate.\n')
+        result = self.call(QA, 'qa-plan', '--expect', 'absent', payload=self.contract('AName'))
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_database_scope_checks_active_acceptance_nodes(self):
         init = self.call(PLANNER, 'init')
         self.assertEqual(init.returncode, 0, init.stderr)

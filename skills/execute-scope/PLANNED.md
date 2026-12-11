@@ -107,9 +107,22 @@ Resolve each check's QA IDs and compare the procedure with the obligation. Use d
 
 For every check, persist a start event before executing it. Capture the actual target candidate (verified artifact or content fingerprint including relevant code, tests, fixtures and configuration) and effective environment identity (running version, configuration and fixture identity where material, with no secrets). On timeout or restart, reconcile external effects using the original correlation reference before considering any retry. Reconcile an unfinished attempt with its eventual observation or an inconclusive result before repeating a procedure with effects.
 
+For a destination-sensitive planned write, use [Guarded writes](references/guarded-write.md).
+Bind identity and mutation to the same trusted resource session, verify the
+candidate and target before the write, and read the authoritative identity and
+values after commit or acknowledgment. If the adapter, query, target or
+acknowledgment is uncertain, reconcile any possible effect before retrying.
+
 After execution, verify candidate and environment again, and append the result regardless of sibling checks. After all candidate-changing writes, run the formal checks on the final candidate. Reuse an observed result from the current execution or its resume only with matching check definition, candidate, QA revision and effective environment, and applicable scenario isolation. If any identity or observation is unavailable, report the gap; require a fresh run when appropriate. Route missing check mappings to New Scope and ambiguous obligations to QA Scope plan. Leave the verdict to QA Scope check.
 
+Before final assessment of a planned implementation, inventory guidance and record a `documentation_review` with the final candidate, scope and QA revisions. Record a supported disposition for every surface and the observed documented examples or a reason no example applies. Reassess after documentation edits; QA summary keeps an incomplete or stale review INCONCLUSIVE. See QA Scope contract commands.
+
 ### 6. Final report
+After QA assessment, run QA Scope `summary --project-root ROOT --require-pass`
+with the independently observed environment identities. Declare a planned
+delivery validated only when it returns PASS and exit code zero; otherwise
+report FAIL, INCONCLUSIVE or the CLI error, and retain the outstanding work.
+The CLI checks bindings; it does not replace independent review of evidence.
 Report overall completion as partial whenever `blocked_tasks` or unresolved QA evidence remains. Report per-task `ID`, title, status, phase, mapped unit test files, RED diagnostic, GREEN test result and optional smoke result; list all touched paths including partial edits. Report the execution mode and any evidence produced with its candidate identity. Describe only work that actually completed. Do not claim tests passed on a halted task.
 </execution_protocol>
 

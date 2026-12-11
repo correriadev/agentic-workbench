@@ -24,11 +24,19 @@ Use the graph directly to hand context to a coding agent.
   for revisions to confirmed behavior. Record unresolved conflicts and block
   dependent work.
 
+For a change imported into Workbench local state, legacy contracts remain authoritative until an explicitly authorized transfer. Before writes, the CLI checks checkout ownership under the shared contract lock; read-only inspection remains available in either copy.
+If SQLite contract authority is explicitly active, task projection can read it
+with `--storage sqlite`. Graph edits and scope rendering are not supported in
+that mode; do not fall back to stale legacy contracts.
+
 ## Workflow
 
 1. **Interpret intent.** Capture the goal, constraints, scope boundaries, confirmed
    behavior, acceptance criteria and explicit decisions. Record inferred hypotheses
    and pending questions separately; keep provenance and confirmation distinct.
+   Trace each criterion to the relevant excerpt of the original request. Separate
+   any reference project from the requested target project and its resource;
+   record missing or ambiguous source evidence as a gap.
    For cost or performance goals, define the relevant workload, desired outcome
    and comparable verification. Use an available baseline or plan a focused
    measurement; do not infer improvement from task, test or token counts alone.
@@ -54,6 +62,10 @@ Use the graph directly to hand context to a coding agent.
    failure and recovery, deadlines/timeouts, external effects, observability
    and architecture conventions. Scope these families to the feature. Record
    each candidate as applicable, inapplicable with rationale, or pending.
+   For effects or evidence tied to a specific external resource, retain the
+   expected resource identity and its provenance for the QA obligation; require
+   authoritative observations from that resource. Do not infer target identity
+   from an environment label.
    Give each applicable risk an obligation or explicitly block dependent work.
    Choose the lowest test level that faithfully exposes the failure. Require
    integration or external observations where unit checks cannot prove the effect;

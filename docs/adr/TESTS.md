@@ -7,7 +7,7 @@ tags: [testing, unit-tests, validation, scripts]
 edges:
   - relation: references
     target: "adr:architecture"
-updated: 2026-11-30
+updated: 2026-12-11
 ---
 # Testing Protocol
 
@@ -20,11 +20,14 @@ Repository verification strategy combining structural ontology validation, graph
 | Type | Command | Description |
 |------|---------|-------------|
 | Unit | `powershell -File skills/ask-antigravity/scripts/Test-Invoke-Antigravity.ps1` | Runs offline contract tests for the Antigravity delegation wrapper |
-| Unit | `python -m unittest discover -s tests` | Checks Workbench contracts, component pins, and skill generation. Runs boundary tests when prerequisites are present. |
-| Integration | `python -m unittest discover -s tests -p 'test_phone_harness_adapter.py' -v` | Checks that the relocated skill reaches the pinned fork. |
-| Integration | `python skills/project-memory/scripts/generate_docs_graph.py docs` | Generates and verifies integrity of the documentation relation graph |
+| Unit | `python -m unittest discover -s tests` | Checks Workbench contracts and cross-skill handoffs. |
+| Integration | `python -m unittest discover -s tests -p 'test_workbench_*'` | Exercises routing, state, documentation, migration, recovery, and guidance fixtures. |
+| Integration | `python -m unittest discover -s tests -p 'test_workbench_orchestration*.py'` | Exercises shared run transitions, target checks, and interruption recovery through the Workbench entry. |
+| Integration | `python -m unittest discover -s skills/qa-scope/tests -p 'test_target_guard.py' -v` | Uses two temporary SQLite resources to check target-bound writes, readback and QA closure. |
+| Integration | `python skills/project-mapper/scripts/generate_docs_graph.py docs` | Generates and verifies integrity of the documentation relation graph |
+| Project Mapper V2 | [MyMeetings benchmark](../../benchmarks/project_mapper_v2/README.md) | Compare 18 documentation-only questions with the fourth-run baseline of 51/54. |
 | E2E | `python scripts/sync_skills.py --dry-run` | Validates skill mirroring plans across all 4 coding agent targets |
-| Coverage | `python skills/project-memory/scripts/validate_ontology.py docs` | Validates document frontmatter, node references, and structural schemas |
+| Coverage | `python skills/project-mapper/scripts/validate_ontology.py docs` | Validates document frontmatter, node references, and structural schemas |
 
 ## MINIMUM COVERAGE
 
@@ -37,21 +40,15 @@ REQUIRED: Maintain the following minimum coverage levels:
 | CLI Delegation Wrappers | 100% | All offline argument parsing, mode switching, and error paths verified |
 | Repository Synchronization | 100% | Clean dry-run execution across Antigravity, Codex, OpenCode, and Claude |
 
-The core CI job tests the Workbench in a shallow checkout. The pin checker
-verifies the index and fork registry before downloading components.
-Each integration job initializes only its selected fork and checks one
-boundary:
-
-| Component | Workbench check |
-|---|---|
-| REA | Build the pinned CLI and run `test_rea_handoff.py` against the Journey Verifier initializer. See the [REA guide](guides/REA-INTEGRATION.md). |
-| 100x | Verify generated skills and the plugin. Run the planned handoff fixture from the initialized fork, then run `test_packaged_100x.py` against the packed CLI. |
-| Phone Harness | Install the pinned fork, preview the skill sync, and run `test_phone_harness_adapter.py`. See the [mobile guide](guides/PHONE-HARNESS.md). |
-
-Run each fork's own suites in that fork when its implementation changes. Check
-the prerequisites when validating a boundary so a skip is visible. Report
-real-device, native-provider, and authenticated-client evidence separately
-when those environments are part of the requested coverage.
+The CI job exercises the skills and their shared contracts in a clean checkout.
+The orchestration journey tests kill the adapter after a fixture transaction
+commits and before it returns a receipt. They recover the attempt with the
+temporary journal missing and verify that restoring an older checkpoint cannot
+authorize a second write. The disposable resources exercise local commit and
+readback. Workbench tests also cover rejected target bindings, delayed replies,
+reused attempt evidence, and task-relative artifacts in a nested project. Real
+providers require their own permission, commit, and authenticated observation
+checks.
 
 ## MOCK MATRIX
 
@@ -60,7 +57,6 @@ when those environments are part of the requested coverage.
 | CLI Executables (`agy`, `codex`, `opencode`) | In-memory function stub (`global:agy`) | Headless dry-run CLI invocation | Direct production execution in test suites |
 | Filesystem Paths | Temporary test directories (`tempfile`) | Real workspace paths with validation | Arbitrary external directories |
 | Documentation State | Isolated temporary Markdown fixtures | Real `docs/` repository tree | Uncommitted candidate files during validation |
-| Phone Harness | Fork-local fake ADB/transport fixtures | Relocated skill invoking the pinned fork's helper reference | Physical-device or cloud outcome in a real journey |
 
 ## NEGATIVE ORACLES & ANTI-PATTERNS
 
@@ -72,7 +68,7 @@ when those environments are part of the requested coverage.
 
 ## PATTERNS & BEST PRACTICES
 
-- REQUIRED: Run `python skills/project-memory/scripts/validate_ontology.py docs` after updating any documentation.
+- REQUIRED: Run `python skills/project-mapper/scripts/validate_ontology.py docs` after updating any documentation.
 - REQUIRED: Test CLI delegation wrappers offline without network access or live tokens.
 - PROHIBITED: Hardcoding target machine paths in verification scripts.
 - PROHIBITED: Bypassing `--dry-run` when validating agent synchronization logic.
@@ -117,5 +113,3 @@ For E2E, reuse the project runner and runbook. Verify the running candidate and 
 
 - [**README.md**](../README.md): Main documentation index.
 - [**ARCHITECTURE.md**](./ARCHITECTURE.md): System architecture and patterns.
-- [**REA-INTEGRATION.md**](guides/REA-INTEGRATION.md): REA compatibility checks and provider evidence limits.
-- [**PHONE-HARNESS.md**](guides/PHONE-HARNESS.md): Mobile setup, component checks and evidence boundaries.

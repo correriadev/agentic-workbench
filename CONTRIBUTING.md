@@ -8,14 +8,14 @@ Use an issue to discuss a new skill or a change to a shared contract. Describe w
 
 ## Send a pull request
 
-Edit the canonical skill in `skills/`. For runtime changes, work in the corresponding fork and use the Workbench integration check when updating its pin. The repository conventions and fork update procedure explain how to validate the affected boundary. [Agent instructions](AGENTS.md) · [Fork maintenance](upstreams/README.md)
+Edit the canonical skill in `skills/`. Follow the [repository conventions](AGENTS.md) and check the affected handoffs.
 
 Keep the pull request focused and include the commands and results that cover the change. Run checks relevant to your edit from the repository root.
 
 ```bash
 python3 -m unittest discover -s scripts -p 'test_sync_skills.py'
 python3 -m unittest discover -s tests
-python3 skills/project-memory/scripts/validate_ontology.py docs
+python3 skills/project-mapper/scripts/validate_ontology.py docs
 ```
 
 [Testing guide](docs/adr/TESTS.md)

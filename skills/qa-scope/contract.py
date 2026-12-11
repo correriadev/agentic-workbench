@@ -15,6 +15,23 @@ import subprocess
 import zipfile
 
 
+STORAGE_MODE = 'legacy'
+_STORAGE_ADAPTER = None
+
+
+def storage_adapter():
+    global _STORAGE_ADAPTER
+    if _STORAGE_ADAPTER is None:
+        import importlib.util
+        path = Path(__file__).resolve().parents[1] / 'workbench/contract_store.py'
+        if path.is_symlink() or not path.is_file():
+            raise ValueError('SQLite contract adapter is unavailable')
+        spec = importlib.util.spec_from_file_location('workbench_contract_store', path)
+        _STORAGE_ADAPTER = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(_STORAGE_ADAPTER)
+    return _STORAGE_ADAPTER
+
+
 def digest(data):
     return hashlib.sha256(data).hexdigest()
 
@@ -25,9 +42,18 @@ def contract_digest(contract):
 
 
 def read(path):
+    if STORAGE_MODE == 'sqlite' and path.name in {'tasks.json', 'qa.json'}:
+        return storage_adapter().read(path)
+    guarded = path.name in {'tasks.json', 'qa.json'}
+    if guarded:
+        ensure_legacy_authority(path.parent, allow_replica=True)
     if not path.exists():
+        if guarded:
+            ensure_legacy_authority(path.parent, allow_replica=True)
         return None, None
     data = path.read_bytes()
+    if guarded:
+        ensure_legacy_authority(path.parent, allow_replica=True)
     value = json.loads(data)
     if not isinstance(value, dict):
         raise ValueError(f"{path.name} must be a JSON object")
@@ -37,7 +63,10 @@ def read(path):
 @contextmanager
 def lock(folder):
     # Keep the lock file in place so all processes lock the same inode.
-    with (folder / ".contracts.guard").open("a+b") as stream:
+    guard = folder / ".contracts.guard"
+    if guard.is_symlink():
+        raise ValueError("Contract lock cannot be a symlink")
+    with guard.open("a+b") as stream:
         if os.name == "nt":
             import msvcrt
             if stream.tell() == 0:
@@ -51,7 +80,58 @@ def lock(folder):
         yield
 
 
-def save(path, value):
+@contextmanager
+def lock_context(folder):
+    """Coordinate with New Scope through a persistent parent-directory lock."""
+    path = folder.parent / ('.contract-' + folder.name + '.guard')
+    if path.is_symlink():
+        raise ValueError('Specification lock cannot traverse a symlink')
+    with path.open('a+b') as stream:
+        if os.name == 'nt':
+            import msvcrt
+            if stream.tell() == 0:
+                stream.write(b'\0')
+                stream.flush()
+            stream.seek(0)
+            msvcrt.locking(stream.fileno(), msvcrt.LK_LOCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(stream.fileno(), fcntl.LOCK_EX)
+        yield
+
+
+def ensure_legacy_authority(folder, *, allow_replica=False):
+    """Fail closed when an imported change is owned by another checkout."""
+    if folder.parent.name != 'specs' or folder.parent.parent.name != 'docs':
+        return
+    root = folder.parents[2].resolve(strict=True)
+    local = root / '.project-agent'
+    work = local / 'work'
+    database = work / 'workbench.sqlite'
+    if any(path.is_symlink() for path in (local, work, database)):
+        raise ValueError('Local authority path cannot traverse a symlink')
+    if not database.exists():
+        return
+    if not database.is_file() or database.stat().st_nlink != 1:
+        raise ValueError('Local authority database is unsafe')
+    marker = local / 'identity.json'
+    if marker.is_symlink() or not marker.is_file():
+        raise ValueError('Local authority has no checkout identity')
+    identity = json.loads(marker.read_text(encoding='utf-8'))
+    if not isinstance(identity, dict) or identity.get('project_root') != str(root):
+        raise ValueError('Local authority belongs to a different checkout')
+    with sqlite3.connect(database.resolve().as_uri() + '?mode=ro', uri=True) as db:
+        db.execute('PRAGMA trusted_schema=OFF')
+        row = db.execute('SELECT a.root,c.owner FROM authorities a JOIN changes c ON c.change_id=a.change_id WHERE a.change_id=?', (folder.name,)).fetchone()
+    if row and row[0] != str(root) and not allow_replica:
+        raise ValueError('This checkout is not the authoritative writer for this change')
+    if row and row[1] == 'sqlite':
+        raise ValueError('SQLite is authoritative for this change; legacy contract access is disabled')
+
+
+def save(path, value, *, expected=None):
+    if STORAGE_MODE == 'sqlite' and path.name in {'tasks.json', 'qa.json'}:
+        return storage_adapter().write(path, value, expected=expected)
     data = json.dumps(value, indent=2, ensure_ascii=False, allow_nan=False) + "\n"
     atomic_write(path, data.encode())
 
@@ -142,7 +222,7 @@ def text_list(value):
     return isinstance(value, list) and bool(value) and all(map(nonempty_text, value))
 
 
-def scoped_acceptance_ids(folder, scope_text):
+def scoped_acceptance_ids(folder, scope_text, known=()):
     source = folder / 'context.sqlite'
     if source.exists() or source.is_symlink():
         if (source.is_symlink() or not source.is_file()
@@ -164,13 +244,26 @@ def scoped_acceptance_ids(folder, scope_text):
                 raise ValueError('New Scope acceptance criteria do not match the rendered scope')
             return active
     # Standalone scopes declare each acceptance ID at the beginning of a line or table row.
-    return set(re.findall(r'(?m)^[|*# \-]*\*{0,2}(A[A-Za-z0-9_-]*)(?=\*|\s|[:|—])', scope_text))
+    declared = set(re.findall(r'(?m)^[|*# \-]*\*{0,2}(A(?:[0-9][A-Za-z0-9_-]*|[-_][A-Za-z0-9_-]+))(?=\*|\s|[:|—])', scope_text))
+    for key in known:
+        if (isinstance(key, str) and re.fullmatch(r'A[A-Za-z0-9_-]+', key)
+                and re.search(r'(?m)^[|*# \-]*\*{0,2}' + re.escape(key) + r'(?=\*|\s|[:|—])', scope_text)):
+            declared.add(key)
+    return declared
+
+
+def uncovered_acceptances(folder, scope_text, obligations):
+    covered = {criterion for obligation in obligations.values() if obligation.get('blocking') is True
+               for criterion in obligation.get('acceptance_ids', [])}
+    known = [criterion for obligation in obligations.values() for criterion in obligation.get('acceptance_ids', [])]
+    return sorted(scoped_acceptance_ids(folder, scope_text, known) - covered)
 
 
 def validate_qa(contract, scope_text, folder, *, publishing=False):
     obligations = indexed(contract["obligations"])
     risks = set(re.findall(r"(?m)^[|*# \-]*\*{0,2}(R[0-9]+)\b", scope_text))
-    acceptances = scoped_acceptance_ids(folder, scope_text)
+    known = [criterion for obligation in obligations.values() for criterion in obligation.get('acceptance_ids', [])]
+    acceptances = scoped_acceptance_ids(folder, scope_text, known)
     coverage = {}
     for entry in contract.get("risk_coverage", []):
         key, refs = entry["risk_id"], set(entry["obligation_ids"])
@@ -199,9 +292,21 @@ def validate_qa(contract, scope_text, folder, *, publishing=False):
                 raise ValueError("Invalid QA pending reason")
         if type(obligation["blocking"]) is not bool or obligation["status"] not in ("ready", "pending"):
             raise ValueError("Invalid obligation status")
+        target = obligation.get('target')
+        if target is not None:
+            identity = target.get('identity') if isinstance(target, dict) else None
+            expected = target.get('expected_values') if isinstance(target, dict) else None
+            if (not isinstance(identity, dict) or not identity
+                    or any(not nonempty_text(k) or not nonempty_text(v) for k, v in identity.items())
+                    or not nonempty_text(target.get('provenance'))
+                    or not isinstance(expected, dict) or not expected
+                    or any(not nonempty_text(k) for k in expected)):
+                raise ValueError('Target requires an expected identity, provenance and expected observed values')
         for risk in obligation["risk_ids"]:
             if obligation["id"] not in coverage.get(risk, set()):
                 raise ValueError("Obligation missing from risk coverage")
+    if publishing and uncovered_acceptances(folder, scope_text, obligations):
+        raise ValueError('Every acceptance criterion requires a blocking QA obligation')
     return obligations
 
 
@@ -375,6 +480,19 @@ def verify_finding_evidence(record, evidence, tasks, revision, obligations, asse
         if (values is None or isinstance(values, dict) and not values
                 or isinstance(values, str) and not values.strip()):
             raise ValueError("A conclusive finding requires recorded observed values")
+        target = obligations[obligation_id].get('target')
+        if target:
+            observed = record.get('target_observation')
+            if (not isinstance(observed, dict) or observed.get('identity') != target['identity']
+                    or not nonempty_text(observed.get('source'))):
+                raise ValueError('Observed target identity does not match the planned target')
+            expected = target['expected_values']
+            if not isinstance(values, dict) or any(key not in values for key in expected):
+                raise ValueError('Target observed values are incomplete; the finding is inconclusive')
+            matches = all(contract_digest(values[key]) == contract_digest(expected_value)
+                          for key, expected_value in expected.items())
+            if (status == 'PASS') != matches:
+                raise ValueError('Finding contradicts the target observed values')
     if record.get("event") == "result":
         start = evidence[record["attempt_id"]]
         validate_start(start, tasks, revision, obligations)
@@ -400,7 +518,7 @@ def verify_finding_evidence(record, evidence, tasks, revision, obligations, asse
         raise ValueError("Finding cites unrelated, stale or failed evidence")
 
 
-def validate_assessment(value, scope, revision, obligations, tasks):
+def validate_assessment(value, scope, revision, obligations, tasks, coverage_gaps=()):
     if (value["qa_revision"] != revision or value["scope_revision"] != scope
             or not value["candidate"]):
         raise ValueError("Assessment does not match current contract")
@@ -426,7 +544,7 @@ def validate_assessment(value, scope, revision, obligations, tasks):
         if obligations[key]["blocking"]:
             blocking.append(status)
     expected = ("FAIL" if "FAIL" in blocking else
-                "INCONCLUSIVE" if "INCONCLUSIVE" in blocking or value.get("contract_gap")
+                "INCONCLUSIVE" if "INCONCLUSIVE" in blocking or value.get("contract_gap") or coverage_gaps
                 else "PASS")
     if value["status"] != expected:
         raise ValueError("Assessment status contradicts its findings")
@@ -491,6 +609,35 @@ def artifact_bindings(assessment, document, mapping=None, snapshots=None):
     return bindings
 
 
+def validate_target_artifacts(assessment, document, obligations, mapping=None, snapshots=None):
+    """Compare the reviewed observation with the identity and values in its local artifact."""
+    evidence = indexed(document.get('evidence', []))
+    tasks = indexed(document.get('tasks', []))
+    mapping = root_mapping(mapping or {})
+    snapshots = snapshots or {}
+    for finding in assessment['findings']:
+        if finding['status'] == 'INCONCLUSIVE' or not obligations[finding['id']].get('target'):
+            continue
+        for ref in finding['evidence_ids']:
+            record = evidence[ref]
+            start = evidence.get(record.get('attempt_id'), record)
+            if ref in snapshots:
+                file = snapshots[ref]
+                if file.is_symlink() or not file.is_file():
+                    raise ValueError('Target observation artifact is unavailable')
+            else:
+                _, _, file = artifact_location(tasks[start['task_id']], record['artifact_ref'], mapping)
+            try:
+                artifact = json.loads(file.read_text(encoding='utf-8'))
+                if artifact['attempt_id'] != start['id']:
+                    raise ValueError('Target artifact does not match the check attempt')
+                if (contract_digest(artifact['target_observation']) != contract_digest(record['target_observation'])
+                        or contract_digest(artifact['observed_values']) != contract_digest(record['observed_values'])):
+                    raise ValueError('Target observation differs from its artifact')
+            except (KeyError, TypeError, UnicodeError, json.JSONDecodeError) as error:
+                raise ValueError('Target observation artifact is invalid') from error
+
+
 def root_mapping(value):
     if not isinstance(value, dict) or any(not nonempty_text(k) or not nonempty_text(v) for k, v in value.items()):
         raise ValueError('Root mapping must be an object of original and current absolute paths')
@@ -539,7 +686,7 @@ def generated_output_paths(root, policy, declared, original_root, originals):
         relative = PurePosixPath(item)
         if (relative.is_absolute() or relative.as_posix() != item or not relative.parts
                 or '..' in relative.parts or re.search(r'[\\:*?\x00-\x1f]', item)
-                or relative.parts[0] in {'.git', '.100x', '.project-mapper'}):
+                or relative.parts[0] in {'.git', '.workbench', '.project-mapper'}):
             raise ValueError('Generated output must be a concrete project-relative path')
         matches = [(prefix, project) for prefix, project in project_prefixes
                    if relative == prefix or relative.is_relative_to(prefix)]
@@ -568,6 +715,130 @@ def generated_output_paths(root, policy, declared, original_root, originals):
         if result.returncode == 0 and result.stdout:
             raise ValueError('Generated output overlaps a tracked source file')
     return outputs
+
+
+def local_state_excluded(project, declared):
+    """Exclude only a checkout-owned, untracked local state root."""
+    local = project / '.project-agent'
+    if local.is_symlink():
+        raise ValueError('Local state cannot be a symlink')
+    if not local.exists():
+        return False
+    if not local.is_dir():
+        raise ValueError('Local state must be a directory')
+    marker = local / 'identity.json'
+    if marker.is_symlink():
+        raise ValueError('Local state identity cannot be a symlink')
+    if not marker.exists():
+        return False
+    metadata = project / '.git'
+    if metadata.is_symlink():
+        raise ValueError('Checkout Git metadata cannot be a symlink')
+    if metadata.is_dir():
+        git_dir = str(metadata.resolve(strict=True))
+    elif metadata.is_file():
+        value = metadata.read_text(encoding='utf-8').strip()
+        if not value.startswith('gitdir: ') or not value[8:].strip():
+            raise ValueError('Invalid worktree Git metadata')
+        git_dir = str((project / value[8:].strip()).resolve(strict=True))
+    elif metadata.exists():
+        raise ValueError('Invalid checkout Git metadata')
+    else:
+        git_dir = None
+    identity = {'version': 1, 'project_root': str(project), 'git_dir': git_dir}
+    if not marker.is_file() or json.loads(marker.read_text(encoding='utf-8')) != identity:
+        raise ValueError('Local state belongs to a different checkout')
+    if any(path == local or path.is_relative_to(local) for path in declared):
+        raise ValueError('Local state overlaps a declared source or test input')
+    if git_dir is not None:
+        env = {key: value for key, value in os.environ.items() if not key.startswith('GIT_')}
+        env.update(GIT_OPTIONAL_LOCKS='0', GIT_NO_LAZY_FETCH='1', GIT_TERMINAL_PROMPT='0')
+        result = subprocess.run(['git', '-C', str(project), '-c', 'core.fsmonitor=false',
+                                 '-c', 'core.untrackedCache=false', 'ls-files', '--cached', '-z',
+                                 '--', '.project-agent'], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                env=env, check=False)
+        if result.returncode:
+            raise ValueError('Cannot inspect tracked local state')
+        if result.stdout:
+            raise ValueError('Tracked local state must be reconciled before excluding it')
+    return True
+
+
+def sqlite_operational_files(project, folder, document, declared):
+    """Identify untracked operational files without hiding real project guidance."""
+    specs = project / 'docs/specs'
+    if specs.is_symlink():
+        raise ValueError('Specification directory cannot be a symlink')
+    tracked = set()
+    git = project / '.git'
+    if git.is_symlink():
+        raise ValueError('Checkout Git metadata cannot be a symlink')
+    if git.exists():
+        env = {key: value for key, value in os.environ.items() if not key.startswith('GIT_')}
+        env.update(GIT_OPTIONAL_LOCKS='0', GIT_NO_LAZY_FETCH='1', GIT_TERMINAL_PROMPT='0')
+        result = subprocess.run(['git', '-C', str(project), '-c', 'core.fsmonitor=false',
+                                 '-c', 'core.untrackedCache=false', 'ls-files', '--cached', '-z', '--', 'docs/specs'],
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, check=False)
+        if result.returncode:
+            raise ValueError('Cannot inspect tracked specification files')
+        tracked = {project / os.fsdecode(item) for item in result.stdout.split(b'\0') if item}
+    excluded = set()
+    if not specs.is_dir():
+        return excluded, tracked
+    for change in specs.iterdir():
+        if change.is_symlink():
+            raise ValueError('Specification directory cannot traverse a symlink')
+        if not change.is_dir():
+            continue
+        recognized = change == folder
+        context = change / 'context.sqlite'
+        if context.is_file() and not context.is_symlink() and not any(
+                (change / ('context.sqlite' + suffix)).exists() for suffix in ('-wal', '-journal')):
+            try:
+                with sqlite3.connect(context.resolve().as_uri() + '?mode=ro&immutable=1', uri=True) as db:
+                    db.execute('PRAGMA trusted_schema=OFF')
+                    row = db.execute('SELECT change_id FROM spec_meta WHERE singleton=1').fetchone()
+                recognized = recognized or bool(row and row[0] == change.name)
+            except sqlite3.Error:
+                pass
+        if not recognized:
+            if (change / 'tasks.json').is_symlink() or (change / 'qa.json').is_symlink():
+                raise ValueError('Specification contract cannot be a symlink')
+            try:
+                tasks = json.loads((change / 'tasks.json').read_text(encoding='utf-8'))
+                qa = json.loads((change / 'qa.json').read_text(encoding='utf-8'))
+                recognized = tasks.get('change_id') == change.name and qa.get('contract', {}).get('change_id') == change.name
+            except (OSError, ValueError, AttributeError):
+                pass
+        if not recognized:
+            continue
+        for name in ('SCOPE.md', 'context.sqlite', 'tasks.json', 'qa.json', '.contracts.guard'):
+            path = change / name
+            if path not in tracked and path not in declared:
+                excluded.add(path)
+        tasks = document if change == folder else None
+        if tasks is None:
+            try:
+                tasks = json.loads((change / 'tasks.json').read_text(encoding='utf-8'))
+            except (OSError, ValueError):
+                tasks = {}
+        for event in tasks.get('evidence', []) if isinstance(tasks, dict) else []:
+            ref = event.get('artifact_ref') if isinstance(event, dict) else None
+            if not isinstance(ref, str):
+                continue
+            path = Path(ref)
+            if path.is_absolute():
+                try:
+                    path = path.relative_to(project)
+                except ValueError:
+                    continue
+            if '..' in path.parts:
+                continue
+            path = project / path
+            if (path.is_relative_to(change / 'evidence') and path.suffix.lower() not in {'.md', '.rst', '.txt'}
+                    and path not in tracked and path not in declared):
+                excluded.add(path)
+    return excluded, tracked
 
 
 def candidate_id(root, folder, document, mapping=None):
@@ -603,7 +874,7 @@ def candidate_id(root, folder, document, mapping=None):
     qa, _ = read(folder / 'qa.json')
     qa_refs = [ref for obligation in (qa or {}).get('contract', {}).get('obligations', [])
                for ref in obligation.get('source_refs', []) if isinstance(ref, str)]
-    always_ignored = {'.git', '.100x', '.project-mapper'}
+    always_ignored = {'.git', '.workbench', '.project-mapper'}
     dependency_dirs = {'node_modules', '__pycache__', '.pytest_cache', '.venv', 'venv'}
     declared_by_project = {project: set() for project in roots}
     for source_root, source_path in source_paths:
@@ -625,7 +896,7 @@ def candidate_id(root, folder, document, mapping=None):
     all_declared = set().union(*declared_by_project.values())
     outputs = generated_output_paths(root, (qa or {}).get('contract', {}).get('candidate_policy'),
                                      all_declared, original_root, originals)
-    result = hashlib.sha256(b'100x-candidate-v2\0')
+    result = hashlib.sha256(b'workbench-candidate-v5\0' if STORAGE_MODE == 'sqlite' else b'workbench-candidate-v4\0')
     external_index = 0
     for project in roots:
         if not project.is_dir():
@@ -642,11 +913,15 @@ def candidate_id(root, folder, document, mapping=None):
             external_index += 1
         result.update(b'root\0' + label.encode('utf-8') + b'\0')
         declared = declared_by_project[project]
+        exclude_local_state = local_state_excluded(project, declared)
+        operational, tracked = (sqlite_operational_files(project, folder, document, declared)
+                                if STORAGE_MODE == 'sqlite' else (set(), set()))
         for current, dirs, files in os.walk(project, followlinks=False):
             current = Path(current)
             def included(name):
                 target = current / name
-                if name in always_ignored or target == folder:
+                if (name in always_ignored or STORAGE_MODE != 'sqlite' and target == folder
+                        or exclude_local_state and target == project / '.project-agent'):
                     return False
                 if target != project and target in roots:
                     return False
@@ -660,12 +935,16 @@ def candidate_id(root, folder, document, mapping=None):
                 raise ValueError(f"Cannot fingerprint a symlinked source directory under {current}")
             for name in sorted(files):
                 file = current / name
-                if name in always_ignored:
-                    continue
-                if any(file == output or file.is_relative_to(output) for output in outputs):
+                if name in always_ignored or (current == project / 'docs/specs'
+                        and re.fullmatch(r'\.contract-[a-z0-9]+(?:-[a-z0-9]+)*\.guard', name)
+                        and (STORAGE_MODE != 'sqlite' or file not in tracked and file not in declared)):
                     continue
                 if file.is_symlink():
                     raise ValueError(f"Cannot fingerprint a symlinked source file: {file}")
+                if file in operational:
+                    continue
+                if any(file == output or file.is_relative_to(output) for output in outputs):
+                    continue
                 before = file.stat()
                 data = file.read_bytes()
                 after = file.stat()
@@ -674,7 +953,7 @@ def candidate_id(root, folder, document, mapping=None):
                 result.update(os.fsencode(str(file.relative_to(project))) + b'\0')
                 executable = b'executable' if before.st_mode & 0o111 else b'file'
                 result.update(executable + b'\0' + hashlib.sha256(data).digest())
-    return 'sha256:v2:' + result.hexdigest()
+    return ('sha256:v5:' if STORAGE_MODE == 'sqlite' else 'sha256:v4:') + result.hexdigest()
 
 
 def validate_task_contract(folder, document, scope, revision):
@@ -705,6 +984,150 @@ def plan_revision(document, executor):
     return contract_digest(definition)
 
 
+def documentation_owner(relative):
+    path = PurePosixPath(relative)
+    if path.name in {'AGENTS.md', 'CLAUDE.md'}:
+        return 'orchestrator'
+    if (relative in {'README.md', 'docs/.graph.json'}
+            or path.parts[0] == 'docs' and path.suffix.lower() == '.md'):
+        return 'project-mapper'
+    return None
+
+
+def distributed_documentation(root, new_paths):
+    """Read the Git index when present; explicitly include new delivery paths."""
+    if not isinstance(new_paths, list) or any(not isinstance(path, str) for path in new_paths):
+        raise ValueError('New delivery paths must be an array of strings')
+    git_root = root / '.git'
+    if git_root.exists() or git_root.is_symlink():
+        env = {key: value for key, value in os.environ.items() if not key.startswith('GIT_')}
+        env.update(GIT_OPTIONAL_LOCKS='0', GIT_NO_LAZY_FETCH='1', GIT_TERMINAL_PROMPT='0')
+        result = subprocess.run(['git', '-C', str(root), '-c', 'core.fsmonitor=false',
+                                 '-c', 'core.untrackedCache=false', 'ls-files', '--cached', '-z', '--'],
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, check=False)
+        if result.returncode:
+            raise ValueError('Git could not enumerate tracked files')
+        paths = {os.fsdecode(item) for item in result.stdout.split(b'\0') if item}
+    else:
+        # A non-Git standalone fixture has no index; inspect local guidance conservatively.
+        paths = set()
+        ignored = {'.git', '.workbench', '.project-mapper', '.project-agent', 'node_modules',
+                   '__pycache__', '.pytest_cache', '.venv', 'venv'}
+        for current, dirs, files in os.walk(root, followlinks=False):
+            current = Path(current)
+            dirs[:] = [name for name in dirs if name not in ignored and current / name != root / 'docs/specs']
+            paths.update((current / name).relative_to(root).as_posix() for name in files)
+    paths.update(new_paths)
+    expected = {}
+    for value in paths:
+        relative = PurePosixPath(value)
+        if (not value or relative.is_absolute() or relative.as_posix() != value or '..' in relative.parts
+                or re.search(r'[\\:*?\x00-\x1f]', value)):
+            raise ValueError('Unsafe distributed path')
+        if value == 'docs/specs' or value.startswith('docs/specs/'):
+            if value in new_paths:
+                raise ValueError('Local specification state is not distributed guidance')
+            continue
+        owner = documentation_owner(value)
+        if owner is None:
+            if value in new_paths:
+                raise ValueError('New delivery path is not a guidance surface: ' + value)
+            continue
+        file = root
+        for part in relative.parts:
+            file /= part
+            if file.is_symlink():
+                raise ValueError('Documentation surface traverses a symlink: ' + value)
+        if file.is_file():
+            content = digest(file.read_bytes())
+        elif file.exists() or value in new_paths:
+            raise ValueError('New or existing guidance is not a regular file: ' + value)
+        else:
+            content = None
+        expected[value] = (owner, content)
+    return expected
+
+
+def documentation_issue(root, document, assessment, scope, revision, candidate):
+    """Require a complete, candidate-bound review for planned implementations."""
+    if not any(task.get('kind', 'implementation') == 'implementation' for task in document['tasks']):
+        return None
+    review = assessment.get('documentation_review')
+    if not isinstance(review, dict):
+        return 'Planned implementation has no documentation review.'
+    if (review.get('candidate'), review.get('scope_revision'), review.get('qa_revision')) != (
+            candidate, scope, revision):
+        return 'Documentation review is bound to another candidate or contract.'
+    surfaces = review.get('surfaces')
+    if not isinstance(surfaces, list):
+        return 'Documentation inventory is missing.'
+    root = Path(root).resolve(strict=True)
+    try:
+        expected = distributed_documentation(root, review.get('new_paths', []))
+    except (OSError, ValueError) as error:
+        return 'Cannot establish distributed documentation: ' + str(error)
+    recorded = {}
+    for item in surfaces:
+        if not isinstance(item, dict) or not nonempty_text(item.get('path')):
+            return 'Documentation inventory contains an invalid surface.'
+        path = item['path']
+        relative = PurePosixPath(path)
+        if (relative.is_absolute() or relative.as_posix() != path or '..' in relative.parts
+                or re.search(r'[\\:*?\x00-\x1f]', path) or path in recorded):
+            return 'Documentation inventory contains an unsafe or duplicate path.'
+        recorded[path] = item
+    missing = set(expected) - set(recorded)
+    if missing:
+        return 'Documentation inventory omits: ' + ', '.join(sorted(missing))
+    for path, item in recorded.items():
+        if (item.get('status') not in ('updated', 'already_accurate')
+                or not nonempty_text(item.get('reason')) or not text_list(item.get('evidence'))):
+            return 'Documentation disposition is unresolved or unsupported: ' + path
+        if path not in expected:
+            return 'Documentation disposition is not in the distributed inventory: ' + path
+        expected_owner, content = expected[path]
+        owner = item.get('owner')
+        if owner == 'project-memory' and expected_owner == 'project-mapper':
+            owner = 'project-mapper'
+        if (owner, item.get('content_sha256')) != (expected_owner, content):
+            return 'Documentation disposition is stale or routed incorrectly: ' + path
+        if expected[path][1] is None and item['status'] != 'updated':
+            return 'Removed guidance requires an explicit removal disposition: ' + path
+    examples = review.get('example_checks')
+    if not isinstance(examples, dict) or type(examples.get('applicable')) is not bool:
+        return 'Documented example verification has no disposition.'
+    if not examples['applicable']:
+        if not nonempty_text(examples.get('reason')):
+            return 'Documented example verification needs a reason when not applicable.'
+        return None
+    checks = examples.get('examples')
+    if not isinstance(checks, list) or not checks:
+        return 'Documented examples have not been exercised.'
+    events = indexed(document.get('evidence', []))
+    cited = {ref for finding in assessment.get('findings', []) for ref in finding.get('evidence_ids', [])}
+    for example in checks:
+        if not isinstance(example, dict):
+            return 'Invalid documented example.'
+        path, command, ref = example.get('path'), example.get('command'), example.get('evidence_id')
+        if path not in expected or not nonempty_text(command) or ref not in cited:
+            return 'Documented example lacks a reviewed path, command, or cited result.'
+        try:
+            if command not in (root / path).read_text(encoding='utf-8'):
+                return 'Observed command does not appear in the documented example: ' + path
+            result = events[ref]
+            start = events[result['attempt_id']]
+            task = indexed(document['tasks'])[start['task_id']]
+            check = start['definition']['check']
+            if (result.get('status') != 'observed' or result.get('exit_code') != 0
+                    or start.get('candidate') != candidate or result.get('candidate_after') != candidate
+                    or start.get('qa_revision') != revision or check.get('command') != command
+                    or check not in task.get('evidence_checks', [])):
+                return 'Documented example evidence is stale, unsuccessful, or for a different command.'
+        except (KeyError, TypeError, OSError, UnicodeError):
+            return 'Documented example evidence is unavailable.'
+    return None
+
+
 def qa_summary(folder, root, environments, mapping=None, snapshots=None):
     scope_bytes = (folder / 'SCOPE.md').read_bytes()
     scope = digest(scope_bytes)
@@ -717,6 +1140,7 @@ def qa_summary(folder, root, environments, mapping=None, snapshots=None):
         raise ValueError('Publish the task plan first')
     revision = contract_digest(contract)
     obligations = validate_qa(contract, scope_bytes.decode(), folder)
+    coverage_gaps = uncovered_acceptances(folder, scope_bytes.decode(), obligations)
     executor = executor_module()
     planned, _, blocked = executor.validate_task_contract(folder, tasks, scope, revision)
     candidate = candidate_id(root, folder, tasks, mapping)
@@ -729,12 +1153,16 @@ def qa_summary(folder, root, environments, mapping=None, snapshots=None):
                   and item.get('candidate') == candidate and item['id'] not in finished]
     summary = dict(status='INCONCLUSIVE', candidate=candidate, scope_revision=scope,
                    qa_revision=revision, assessment=None, incomplete_tasks=incomplete,
-                   blocked_tasks=sorted(blocked), unfinished_attempts=unfinished)
+                   blocked_tasks=sorted(blocked), unfinished_attempts=unfinished,
+                   uncovered_acceptances=coverage_gaps)
     if not matches:
         summary['reason'] = 'No current-candidate assessment is available.'
         return summary
     assessment = matches[-1]
-    validate_assessment(assessment, scope, revision, obligations, tasks)
+    # Older assessments may predate the acceptance-coverage rule. Preserve them
+    # as history, but never report their PASS while a criterion is uncovered.
+    validate_assessment(assessment, scope, revision, obligations, tasks,
+                        coverage_gaps if assessment['status'] == 'INCONCLUSIVE' else ())
     summary['assessment'] = assessment
     current = {item['id']: item for item in artifact_bindings(assessment, tasks, mapping, snapshots)}
     previous = {item['id']: item for item in assessment.get('artifact_bindings', [])}
@@ -743,6 +1171,11 @@ def qa_summary(folder, root, environments, mapping=None, snapshots=None):
                or previous.get(key, {}).get('artifact_ref') != item['artifact_ref']}
     summary['evidence'] = list(current.values())
     summary['artifact_issues'] = sorted(invalid)
+    try:
+        validate_target_artifacts(assessment, tasks, obligations, mapping, snapshots)
+        summary['target_artifact_issue'] = None
+    except (ValueError, OSError, KeyError, TypeError) as error:
+        summary['target_artifact_issue'] = str(error)
     by_id = indexed(events)
     environment_issues = []
     runtime_issues = []
@@ -782,9 +1215,17 @@ def qa_summary(folder, root, environments, mapping=None, snapshots=None):
     if assessment.get('plan_revision') != plan_revision(tasks, executor):
         summary['status'] = 'INCONCLUSIVE'
         summary['reason'] = 'The published task definitions changed or lack an assessment binding; reconcile and reassess.'
+    elif (coverage_gaps or summary['target_artifact_issue']) and summary['status'] != 'FAIL':
+        summary['status'] = 'INCONCLUSIVE'
+        summary['reason'] = ('Acceptance criteria lack blocking coverage.' if coverage_gaps
+                             else 'A target observation is missing or differs from its artifact.')
     elif summary['environment_issues'] and summary['status'] != 'FAIL':
         summary['status'] = 'INCONCLUSIVE'
         summary['reason'] = 'The current environment identity was not confirmed for every blocking check.'
+    summary['documentation_issue'] = documentation_issue(root, tasks, assessment, scope, revision, candidate)
+    if summary['status'] == 'PASS' and summary['documentation_issue']:
+        summary['status'] = 'INCONCLUSIVE'
+        summary['reason'] = summary['documentation_issue']
     if summary['status'] == 'PASS' and (incomplete or blocked or unfinished):
         summary['status'] = 'INCONCLUSIVE'
         summary['reason'] = 'Some planned tasks or check attempts are incomplete or blocked.'
@@ -850,22 +1291,37 @@ def main():
     parser.add_argument("--expect", help="Current destination file digest, or absent")
     parser.add_argument("--project-root", type=Path, help="Project root for candidate or summary")
     parser.add_argument("--environment-json", help="Current environment identities keyed by task/check for summary")
+    parser.add_argument("--require-pass", action="store_true", help="Exit nonzero unless summary is PASS")
     parser.add_argument("--root-map-json", help="Explicit original-to-current project root mapping for relocated evidence")
     parser.add_argument("--bundle", type=Path, help="Portable evidence archive for export or import")
     parser.add_argument("--task-id", help="Planned task for runtime-artifacts")
     parser.add_argument("--check-id", help="Planned check for runtime-artifacts")
+    parser.add_argument('--storage', choices=['legacy', 'sqlite'], default='legacy')
     args = parser.parse_args()
+    global STORAGE_MODE
+    STORAGE_MODE = args.storage
     folder = args.folder
+    if args.require_pass and args.operation != 'summary':
+        parser.error('--require-pass is supported only by summary')
     if args.operation in ('candidate', 'summary', 'runtime-artifacts', 'export-evidence', 'import-evidence'):
         if args.project_root is None:
             parser.error(f"{args.operation} requires --project-root")
         from portable_evidence import export_evidence, import_evidence, load_state, merge_mapping
         supplied = json.loads(args.root_map_json) if args.root_map_json else {}
         if args.operation in ('export-evidence', 'import-evidence'):
+            if STORAGE_MODE == 'sqlite':
+                raise ValueError('Portable evidence is not yet supported for SQLite authority')
             if args.bundle is None or args.environment_json is not None:
                 parser.error('Evidence export/import requires --bundle and does not accept --environment-json')
             if args.operation == 'import-evidence':
-                print(json.dumps(import_evidence(folder, args.project_root, args.bundle, supplied, sys.modules[__name__])))
+                ensure_legacy_authority(folder, allow_replica=True)
+                if folder.is_dir():
+                    with lock_context(folder), lock(folder):
+                        ensure_legacy_authority(folder, allow_replica=True)
+                        result = import_evidence(folder, args.project_root, args.bundle, supplied, sys.modules[__name__])
+                else:
+                    result = import_evidence(folder, args.project_root, args.bundle, supplied, sys.modules[__name__])
+                print(json.dumps(result))
                 return
         elif args.bundle is not None:
             parser.error('--bundle is supported only by evidence export and import')
@@ -895,7 +1351,10 @@ def main():
             environments = json.loads(args.environment_json) if args.environment_json else {}
             if not isinstance(environments, dict):
                 raise ValueError('Current environments must be a JSON object')
-            print(json.dumps(qa_summary(folder, args.project_root, environments, mapping, snapshots), ensure_ascii=False))
+            result = qa_summary(folder, args.project_root, environments, mapping, snapshots)
+            print(json.dumps(result, ensure_ascii=False))
+            if args.require_pass and result['status'] != 'PASS':
+                raise SystemExit(1)
         return
     if args.project_root is not None or args.environment_json is not None or args.root_map_json is not None or args.bundle is not None or args.task_id or args.check_id:
         parser.error('Project, environment, root mapping and bundle options are only for evidence operations')
@@ -912,7 +1371,11 @@ def main():
     proposed = None if args.operation == "inspect" else (
         sys.stdin.read() if args.operation == "scope" else json.load(sys.stdin)
     )
-    with lock(folder):
+    with lock_context(folder), lock(folder):
+        if STORAGE_MODE == 'sqlite':
+            storage_adapter().require_authority(folder, write=args.operation != 'inspect')
+        elif args.operation != "inspect":
+            ensure_legacy_authority(folder)
         scope_path = folder / "SCOPE.md"
         scope_bytes = scope_path.read_bytes() if scope_path.exists() else None
         scope = digest(scope_bytes) if scope_bytes is not None else None
@@ -1000,16 +1463,18 @@ def main():
                 assessments = qa.get("assessments", [])
                 if value["id"] in indexed(assessments):
                     raise ValueError("Assessment ID already exists")
-                validate_assessment(value, scope, revision, obligations, tasks)
+                coverage_gaps = uncovered_acceptances(folder, scope_bytes.decode(), obligations)
+                validate_assessment(value, scope, revision, obligations, tasks, coverage_gaps)
                 mapping, snapshots = {}, {}
                 if folder.parent.name == 'specs' and folder.parent.parent.name == 'docs':
                     from portable_evidence import load_state
                     mapping, snapshots = load_state(folder.parent.parent.parent, folder)
+                validate_target_artifacts(value, tasks, obligations, mapping, snapshots)
                 value = {**value, 'evidence_revision': contract_digest(tasks.get('evidence', []) if tasks else []),
                          'artifact_bindings': artifact_bindings(value, tasks, mapping, snapshots),
                          'plan_revision': plan_revision(tasks, executor_module())}
                 value = {**qa, "assessments": [*assessments, value]}
-        save(folder / ("tasks.json" if task_write else "qa.json"), value)
+        save(folder / ("tasks.json" if task_write else "qa.json"), value, expected=current_digest)
 
 
 if __name__ == "__main__":

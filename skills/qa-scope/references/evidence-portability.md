@@ -1,16 +1,13 @@
 # Evidence identity and portability
 
-The examples use the 100x adapter. The standalone QA skill exposes the same
-operations through its bundled `contract.py`, with the change folder as the
-first argument.
-
-Candidate IDs use `sha256:v2:` and logical project roots, so moving an unchanged
-checkout does not change its identity. Earlier candidate identities remain
-historical; rerun the relevant checks and reassess under v2 rather than claiming
-that an old assessment covers the new identity.
+Run the bundled `contract.py` with the change folder as the first argument.
+Candidate IDs use `sha256:v4:` and logical project roots. Local evidence
+lives under `.workbench/`. Keep earlier bundles and assessments as history.
+Recheck the current candidate and export a fresh bundle before transfer.
+Do not rename an old bundle or reuse a prior assessment as current proof.
 
 For each planned check declaring `runtime_artifacts`, use
-`100x workbench qa <change-folder> runtime-artifacts --project-root ROOT --task-id T1 --check-id CHECK`
+`python contract.py <change-folder> runtime-artifacts --project-root ROOT --task-id T1 --check-id CHECK`
 to obtain the current `artifacts` map. Record it as `runtime_artifacts` in the
 start event and repeat the command after execution, recording
 `runtime_artifacts_after` in the result. A conclusive observed result requires
@@ -20,16 +17,16 @@ deployment or process was actually exercised: establish that link and the
 live environment independently.
 
 To transfer a current assessment, use
-`100x workbench qa <change-folder> export-evidence --project-root ROOT --bundle /safe/location/evidence.zip`
+`python contract.py <change-folder> export-evidence --project-root ROOT --bundle /safe/location/evidence.zip`
 and, in an equivalent checkout, use
-`100x workbench qa <change-folder> import-evidence --project-root NEW_ROOT --bundle /safe/location/evidence.zip`.
+`python contract.py <change-folder> import-evidence --project-root NEW_ROOT --bundle /safe/location/evidence.zip`.
 The bundle carries the relevant contracts, cited artifacts and declared runtime
 products; outputs are restored only into declared generated-output paths, and
 different existing files are never overwritten. External project roots require
 an explicit `--root-map-json '{"/old/external":"/new/external"}'`; imported
 root mappings are saved for subsequent commands. Source inputs must match, and
 the current environment must be independently observed and provided again to
-`summary`. Imported artifacts outside `.100x/evidence` are held as local
+`summary`. Imported artifacts outside `.workbench/evidence` are held as local
 snapshots, identified in the summary. Bundles contain file contents and original
 paths and may contain sensitive information: protect them appropriately. SHA-256
 detects accidental changes but does not authenticate who created a bundle.

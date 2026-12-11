@@ -14,17 +14,8 @@ import pathlib
 import shutil
 import sys
 
-if __package__:
-    from .check_upstreams import check
-else:
-    from check_upstreams import check
-
 ROOT_DIR = pathlib.Path(__file__).resolve().parents[1]
 REPO_SKILLS = ROOT_DIR / "skills"
-X100_SKILLS = ROOT_DIR / "runtimes" / "100x" / "skills"
-REA_SKILL = ROOT_DIR / "runtimes" / "rea" / ".agents" / "skills" / "reverse-engineer-anything"
-UNSLOP_SKILL = ROOT_DIR / "runtimes" / "100x" / "vendor" / "unslop-text"
-PHONE_SKILL = ROOT_DIR / "runtimes" / "phone-harness" / "skills" / "phone-harness"
 HOME = pathlib.Path.home()
 
 TARGETS = {
@@ -69,6 +60,7 @@ RENAMED_SKILLS = {
     "blueprint": "new-scope",
     "quality-gate": "qa-scope",
     "forge": "execute-scope",
+    "project-memory": "project-mapper",
 }
 
 FAST_CODE_POLICY_TOKEN = b"{{FAST_CODE_SUBAGENTS_POLICY}}"
@@ -107,32 +99,11 @@ PROVIDER_POLICY_TOKENS = {
 }
 
 
-def get_skill_sources(components=None):
-    if components is None:
-        components = set()
-        if (ROOT_DIR / '.git').exists():
-            components = {entry['id'] for entry in check(ROOT_DIR) if entry['initialized']}
-    sources = {}
-
-    def add(path):
-        if not path.is_dir() or not (path / 'SKILL.md').is_file():
-            return
-        if path.name in sources:
-            raise ValueError(f'Duplicate canonical skill name: {path.name}')
-        sources[path.name] = path
-    if REPO_SKILLS.is_dir():
-        for path in sorted(REPO_SKILLS.iterdir()):
-            add(path)
-    if '100x' in components:
-        for path in sorted(X100_SKILLS.iterdir()):
-            if path.name == '100x' or path.name.startswith('100x-'):
-                add(path)
-        add(UNSLOP_SKILL)
-    if 'rea' in components:
-        add(REA_SKILL)
-    if 'phone-harness' in components:
-        add(PHONE_SKILL)
-    return sources
+def get_skill_sources():
+    if not REPO_SKILLS.is_dir():
+        return {}
+    return {path.name: path for path in sorted(REPO_SKILLS.iterdir())
+            if path.is_dir() and (path / "SKILL.md").is_file()}
 
 
 def get_available_skills():
@@ -183,10 +154,8 @@ def main():
         parser.error("--no-prune and --prune-renamed cannot be used together")
 
     try:
-        sources = get_skill_sources(()) if args.skill else get_skill_sources()
-        if args.skill and args.skill not in sources:
-            sources = get_skill_sources()
-    except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
+        sources = get_skill_sources()
+    except OSError as error:
         print(f'Error: {error}', file=sys.stderr)
         sys.exit(1)
     available_skills = sorted(sources)
@@ -196,13 +165,6 @@ def main():
 
     if args.skill:
         if args.skill not in available_skills:
-            component = {'reverse-engineer-anything': 'rea', 'phone-harness': 'phone-harness',
-                         'unslop-text': '100x'}.get(args.skill)
-            if args.skill == '100x' or args.skill.startswith('100x-'):
-                component = '100x'
-            if component:
-                print(f"To make the skill available, run git submodule update --init -- runtimes/{component}.",
-                      file=sys.stderr)
             print(f"Error: Skill '{args.skill}' not found in the repository. Available:", file=sys.stderr)
             for s in available_skills:
                 print(f"  - {s}", file=sys.stderr)

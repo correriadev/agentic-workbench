@@ -9,7 +9,7 @@ import stat
 import zipfile
 
 
-FORMAT = '100x-portable-evidence-v1'
+FORMAT = 'workbench-portable-evidence-v1'
 CONTRACT_NAMES = {'SCOPE.md', 'tasks.json', 'qa.json', 'context.sqlite'}
 REQUIRED_CONTRACTS = {'SCOPE.md', 'tasks.json', 'qa.json'}
 
@@ -61,7 +61,7 @@ def runtime_digests(task, check, mapping, api):
 
 def load_state(root, folder):
     root = Path(root).resolve(strict=True)
-    state_path = safe_target(root, f'.100x/evidence-root-maps/{folder.name}.json')
+    state_path = safe_target(root, f'.workbench/evidence-root-maps/{folder.name}.json')
     if not state_path.exists():
         return {}, {}
     state = json.loads(state_path.read_text(encoding='utf-8'))
@@ -72,7 +72,7 @@ def load_state(root, folder):
     for key, value in state['snapshots'].items():
         if not isinstance(key, str) or not re.fullmatch(r'[0-9a-f]{64}', value or ''):
             raise ValueError('Portable artifact mapping is invalid')
-        snapshots[key] = safe_target(root, f'.100x/portable-evidence/{folder.name}/objects/{value}')
+        snapshots[key] = safe_target(root, f'.workbench/portable-evidence/{folder.name}/objects/{value}')
     return state['roots'], snapshots
 
 
@@ -177,8 +177,8 @@ def export_evidence(folder, root, bundle, mapping, snapshots, api):
                     assessment_id=assessment['id'], contracts=contracts, artifacts=artifacts,
                     runtime_artifacts=runtime_artifacts)
     bundle = bundle.resolve()
-    if bundle.is_relative_to(root) and not bundle.is_relative_to(root / '.100x'):
-        raise ValueError('Write the bundle outside the project or under .100x')
+    if bundle.is_relative_to(root) and not bundle.is_relative_to(root / '.workbench'):
+        raise ValueError('Write the bundle outside the project or under .workbench')
     if bundle.exists() or bundle.is_symlink():
         raise ValueError('Evidence bundle destination already exists')
     created = False
@@ -299,11 +299,11 @@ def import_evidence(folder, root, bundle, supplied, api):
             reference = reference.relative_to(flavor(original))
         if relative_path(item['path']).parts != reference.parts:
             raise ValueError('Portable artifact path differs from its recorded reference')
-        if reference.parts[:2] == ('.100x', 'evidence'):
+        if reference.parts[:2] == ('.workbench', 'evidence'):
             target = safe_target(resolved[original], item['path'])
         else:
             snapshots[item['id']] = item['sha256']
-            target = safe_target(root, f'.100x/portable-evidence/{folder.name}/objects/{item["sha256"]}')
+            target = safe_target(root, f'.workbench/portable-evidence/{folder.name}/objects/{item["sha256"]}')
         writes.append((target, objects[item['sha256']]))
     runtime = manifest.get('runtime_artifacts', [])
     expected_runtime = {}
@@ -333,7 +333,7 @@ def import_evidence(folder, root, bundle, supplied, api):
             continue
         writes.append((target, objects[item['sha256']]))
     state = dict(version=1, change_id=folder.name, roots=mapping, snapshots=snapshots)
-    writes.append((safe_target(root, f'.100x/evidence-root-maps/{folder.name}.json'),
+    writes.append((safe_target(root, f'.workbench/evidence-root-maps/{folder.name}.json'),
                    (json.dumps(state, sort_keys=True, indent=2) + '\n').encode()))
     unique = {}
     for target, data in writes:

@@ -1,6 +1,6 @@
 ---
 name: journey-verifier
-description: Plan, generate and verify a versioned end-to-end suite from a target checkout or an evidence handoff such as a REA bundle. Use for behavior verification, suite reconstruction, isolated environment setup and independent proof of side effects.
+description: Plan, generate and verify a versioned end-to-end suite from a target checkout or an evidence handoff. Use for behavior verification, suite reconstruction, isolated environment setup and independent proof of side effects.
 ---
 
 # Journey Verifier

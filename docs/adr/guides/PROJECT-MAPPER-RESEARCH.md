@@ -10,8 +10,6 @@ edges:
   - relation: references
     target: "adr:tests"
   - relation: references
-    target: "adr:project-mapper-rea"
-  - relation: references
     target: "adr:project-mapper-method"
   - relation: references
     target: "adr:project-mapper-validation"
@@ -21,7 +19,7 @@ updated: 2026-11-19
 
 ## OVERVIEW
 
-Research conclusions and prototype recommendation. The proposed standalone `project-mapper` recovers software architecture from an inspectable checkout, persists a versioned graph, and emits bounded views. This is a new skill and schema, not a revision of Project Memory. No existing skill, CBM, REA, MCP server, or Jev is a runtime prerequisite. No prototype, mapping accuracy, or cost improvement has been verified in this research.
+Research conclusions and prototype recommendation. The original standalone `project-mapper` proposal recovers software architecture from an inspectable checkout, persists a versioned graph, and emits bounded views. The [current Project Mapper](../../../skills/project-mapper/SKILL.md) also publishes browsable project documentation. The research established a proposal, with prototype accuracy and cost left to verification.
 
 ## RESEARCH CONCLUSIONS
 
@@ -40,7 +38,6 @@ Keep the evidence and normalized graph local. Export compact cards plus source p
 
 | Guide | Question it answers |
 |---|---|
-| [REA Evidence, Traversal and Versioning](PROJECT-MAPPER-REA.md) | Which machinery in the most extreme reference transfers to a source mapper, and what does the published evidence actually prove? |
 | [Architecture Recovery Method](PROJECT-MAPPER-METHOD.md) | How should this skill infer architectural divisions, reconcile evidence and select lessons from the other repositories? |
 | [Local Contract and Falsification](PROJECT-MAPPER-VALIDATION.md) | What must the first implementation store, invalidate, export and prove before measuring efficiency? |
 
@@ -48,6 +45,5 @@ Keep the evidence and normalized graph local. Export compact cards plus source p
 
 - [Project Architecture](../ARCHITECTURE.md): skill autonomy and repository structure.
 - [Testing Protocol](../TESTS.md): repository verification.
-- [REA Evidence, Traversal and Versioning](PROJECT-MAPPER-REA.md): primary-source analysis.
 - [Architecture Recovery Method](PROJECT-MAPPER-METHOD.md): comparative research.
 - [Local Contract and Falsification](PROJECT-MAPPER-VALIDATION.md): experimental design.

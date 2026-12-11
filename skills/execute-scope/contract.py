@@ -14,6 +14,23 @@ import re
 import sqlite3
 
 
+STORAGE_MODE = 'legacy'
+_STORAGE_ADAPTER = None
+
+
+def storage_adapter():
+    global _STORAGE_ADAPTER
+    if _STORAGE_ADAPTER is None:
+        import importlib.util
+        path = Path(__file__).resolve().parents[1] / 'workbench/contract_store.py'
+        if path.is_symlink() or not path.is_file():
+            raise ValueError('SQLite contract adapter is unavailable')
+        spec = importlib.util.spec_from_file_location('workbench_contract_store', path)
+        _STORAGE_ADAPTER = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(_STORAGE_ADAPTER)
+    return _STORAGE_ADAPTER
+
+
 def digest(data):
     return hashlib.sha256(data).hexdigest()
 
@@ -24,9 +41,18 @@ def contract_digest(contract):
 
 
 def read(path):
+    if STORAGE_MODE == 'sqlite' and path.name in {'tasks.json', 'qa.json'}:
+        return storage_adapter().read(path)
+    guarded = path.name in {'tasks.json', 'qa.json'}
+    if guarded:
+        ensure_legacy_authority(path.parent, allow_replica=True)
     if not path.exists():
+        if guarded:
+            ensure_legacy_authority(path.parent, allow_replica=True)
         return None, None
     data = path.read_bytes()
+    if guarded:
+        ensure_legacy_authority(path.parent, allow_replica=True)
     value = json.loads(data)
     if not isinstance(value, dict):
         raise ValueError(f"{path.name} must be a JSON object")
@@ -36,7 +62,10 @@ def read(path):
 @contextmanager
 def lock(folder):
     # Keep the lock file in place so all processes lock the same inode.
-    with (folder / ".contracts.guard").open("a+b") as stream:
+    guard = folder / ".contracts.guard"
+    if guard.is_symlink():
+        raise ValueError("Contract lock cannot be a symlink")
+    with guard.open("a+b") as stream:
         if os.name == "nt":
             import msvcrt
             if stream.tell() == 0:
@@ -50,7 +79,58 @@ def lock(folder):
         yield
 
 
-def save(path, value):
+@contextmanager
+def lock_context(folder):
+    """Coordinate with New Scope through a persistent parent-directory lock."""
+    path = folder.parent / ('.contract-' + folder.name + '.guard')
+    if path.is_symlink():
+        raise ValueError('Specification lock cannot traverse a symlink')
+    with path.open('a+b') as stream:
+        if os.name == 'nt':
+            import msvcrt
+            if stream.tell() == 0:
+                stream.write(b'\0')
+                stream.flush()
+            stream.seek(0)
+            msvcrt.locking(stream.fileno(), msvcrt.LK_LOCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(stream.fileno(), fcntl.LOCK_EX)
+        yield
+
+
+def ensure_legacy_authority(folder, *, allow_replica=False):
+    """Fail closed when an imported change is owned by another checkout."""
+    if folder.parent.name != 'specs' or folder.parent.parent.name != 'docs':
+        return
+    root = folder.parents[2].resolve(strict=True)
+    local = root / '.project-agent'
+    work = local / 'work'
+    database = work / 'workbench.sqlite'
+    if any(path.is_symlink() for path in (local, work, database)):
+        raise ValueError('Local authority path cannot traverse a symlink')
+    if not database.exists():
+        return
+    if not database.is_file() or database.stat().st_nlink != 1:
+        raise ValueError('Local authority database is unsafe')
+    marker = local / 'identity.json'
+    if marker.is_symlink() or not marker.is_file():
+        raise ValueError('Local authority has no checkout identity')
+    identity = json.loads(marker.read_text(encoding='utf-8'))
+    if not isinstance(identity, dict) or identity.get('project_root') != str(root):
+        raise ValueError('Local authority belongs to a different checkout')
+    with sqlite3.connect(database.resolve().as_uri() + '?mode=ro', uri=True) as db:
+        db.execute('PRAGMA trusted_schema=OFF')
+        row = db.execute('SELECT a.root,c.owner FROM authorities a JOIN changes c ON c.change_id=a.change_id WHERE a.change_id=?', (folder.name,)).fetchone()
+    if row and row[0] != str(root) and not allow_replica:
+        raise ValueError('This checkout is not the authoritative writer for this change')
+    if row and row[1] == 'sqlite':
+        raise ValueError('SQLite is authoritative for this change; legacy contract access is disabled')
+
+
+def save(path, value, *, expected=None):
+    if STORAGE_MODE == 'sqlite' and path.name in {'tasks.json', 'qa.json'}:
+        return storage_adapter().write(path, value, expected=expected)
     data = json.dumps(value, indent=2, ensure_ascii=False, allow_nan=False) + "\n"
     atomic_write(path, data.encode())
 
@@ -141,7 +221,7 @@ def text_list(value):
     return isinstance(value, list) and bool(value) and all(map(nonempty_text, value))
 
 
-def scoped_acceptance_ids(folder, scope_text):
+def scoped_acceptance_ids(folder, scope_text, known=()):
     source = folder / 'context.sqlite'
     if source.exists() or source.is_symlink():
         if (source.is_symlink() or not source.is_file()
@@ -163,13 +243,19 @@ def scoped_acceptance_ids(folder, scope_text):
                 raise ValueError('New Scope acceptance criteria do not match the rendered scope')
             return active
     # Standalone scopes declare each acceptance ID at the beginning of a line or table row.
-    return set(re.findall(r'(?m)^[|*# \-]*\*{0,2}(A[A-Za-z0-9_-]*)(?=\*|\s|[:|—])', scope_text))
+    declared = set(re.findall(r'(?m)^[|*# \-]*\*{0,2}(A(?:[0-9][A-Za-z0-9_-]*|[-_][A-Za-z0-9_-]+))(?=\*|\s|[:|—])', scope_text))
+    for key in known:
+        if (isinstance(key, str) and re.fullmatch(r'A[A-Za-z0-9_-]+', key)
+                and re.search(r'(?m)^[|*# \-]*\*{0,2}' + re.escape(key) + r'(?=\*|\s|[:|—])', scope_text)):
+            declared.add(key)
+    return declared
 
 
 def validate_qa(contract, scope_text, folder, *, publishing=False):
     obligations = indexed(contract["obligations"])
     risks = set(re.findall(r"(?m)^[|*# \-]*\*{0,2}(R[0-9]+)\b", scope_text))
-    acceptances = scoped_acceptance_ids(folder, scope_text)
+    known = [criterion for obligation in obligations.values() for criterion in obligation.get('acceptance_ids', [])]
+    acceptances = scoped_acceptance_ids(folder, scope_text, known)
     coverage = {}
     for entry in contract.get("risk_coverage", []):
         key, refs = entry["risk_id"], set(entry["obligation_ids"])
@@ -198,6 +284,16 @@ def validate_qa(contract, scope_text, folder, *, publishing=False):
                 raise ValueError("Invalid QA pending reason")
         if type(obligation["blocking"]) is not bool or obligation["status"] not in ("ready", "pending"):
             raise ValueError("Invalid obligation status")
+        target = obligation.get('target')
+        if target is not None:
+            identity = target.get('identity') if isinstance(target, dict) else None
+            expected = target.get('expected_values') if isinstance(target, dict) else None
+            if (not isinstance(identity, dict) or not identity
+                    or any(not nonempty_text(k) or not nonempty_text(v) for k, v in identity.items())
+                    or not nonempty_text(target.get('provenance'))
+                    or not isinstance(expected, dict) or not expected
+                    or any(not nonempty_text(k) for k in expected)):
+                raise ValueError('Target requires an expected identity, provenance and expected observed values')
         for risk in obligation["risk_ids"]:
             if obligation["id"] not in coverage.get(risk, set()):
                 raise ValueError("Obligation missing from risk coverage")
@@ -315,10 +411,10 @@ def effective_task(folder, task):
     if folder.parent.name != 'specs' or folder.parent.parent.name != 'docs':
         return task
     root = folder.parent.parent.parent
-    marker = root / '.100x/evidence-root-maps' / (folder.name + '.json')
+    marker = root / '.workbench/evidence-root-maps' / (folder.name + '.json')
     if not marker.exists() and not marker.is_symlink():
         return task
-    if any(path.is_symlink() for path in (root / '.100x', marker.parent, marker)):
+    if any(path.is_symlink() for path in (root / '.workbench', marker.parent, marker)):
         raise ValueError('Portable evidence mapping traverses a symlink')
     state = json.loads(marker.read_text(encoding='utf-8'))
     if (not isinstance(state, dict) or state.get('version') != 1 or state.get('change_id') != folder.name
@@ -535,7 +631,10 @@ def main():
     parser.add_argument("operation", choices=("inspect", "plan", "build", "qa-plan", "qa-check", "scope", "preflight"))
     parser.add_argument("task_id", nargs="?", help="task to inspect before planned execution")
     parser.add_argument("--expect", help="Current destination file digest, or absent")
+    parser.add_argument('--storage', choices=['legacy', 'sqlite'], default='legacy')
     args = parser.parse_args()
+    global STORAGE_MODE
+    STORAGE_MODE = args.storage
     folder = args.folder
     if args.operation == "preflight":
         if args.task_id is None:
@@ -547,7 +646,11 @@ def main():
     proposed = None if args.operation == "inspect" else (
         sys.stdin.read() if args.operation == "scope" else json.load(sys.stdin)
     )
-    with lock(folder):
+    with lock_context(folder), lock(folder):
+        if STORAGE_MODE == 'sqlite':
+            storage_adapter().require_authority(folder, write=args.operation != 'inspect')
+        elif args.operation != "inspect":
+            ensure_legacy_authority(folder)
         scope_path = folder / "SCOPE.md"
         scope_bytes = scope_path.read_bytes() if scope_path.exists() else None
         scope = digest(scope_bytes) if scope_bytes is not None else None
@@ -656,7 +759,7 @@ def main():
                 if value["status"] != expected:
                     raise ValueError("Assessment status contradicts its findings")
                 value = {**qa, "assessments": [*assessments, value]}
-        save(folder / ("tasks.json" if task_write else "qa.json"), value)
+        save(folder / ("tasks.json" if task_write else "qa.json"), value, expected=current_digest)
 
 
 if __name__ == "__main__":

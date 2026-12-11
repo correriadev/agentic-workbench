@@ -17,6 +17,11 @@ Execute verifiable technical work directly from a user request or follow the DAG
 5. Never skip tests, weaken assertions, hide exit codes, or count syntax/import/environment errors as RED.
 </security_and_boundaries>
 
+For an imported Workbench change, check the current authoritative checkout before contract writes or target-bound actions. Legacy contracts stay authoritative until an explicit, parity-checked transfer; inspection of an old copy remains read-only.
+For an explicitly activated SQLite change, pass `--storage sqlite` to planned
+contract and guarded-write commands. Legacy contract access is refused, and
+the existing validation and target checks still apply.
+
 <engineering_judgment>
 Apply these criteria within the selected mode's scope and change procedure.
 - Choose the simplest complete solution, considering verification, operation and maintenance as well as implementation. Justify significant new dependencies, infrastructure or abstraction by a current requirement, material risk or costly-to-change boundary.
@@ -55,6 +60,7 @@ Use the confirmed edit scope or the task's `files_allowed` for writes. Read neig
 - Use the lowest level that faithfully observes the risk. Preserve planned unit RED/GREEN and mapped evidence checks; reconcile inadequate mappings rather than substituting checks or manufacturing tests that merely repeat the implementation. Use integration or end-to-end observations where dependency semantics or the complete flow are material.
 - For each procedure identify its exact command and working directory, target and running version, prerequisites (hosts, fixtures, configuration names, credentials and observers as applicable), intended effects, and verification (assertions, expected observations, output and artifact locations). Treat environment lifecycle as a separate action: follow the runbook and the authorized scope when deciding whether to start, change or stop dependencies. Use the configured test target and preserve credential confidentiality.
 - Before execution with side effects, verify the target, preconditions and authorized effects. In planned mode use the task mapping, and present the execution details in the session before any procedure affects a running target. If the procedure needs a new action or broader effects, reconcile planned scope or revise the direct-mode plan first. If a required dependency is absent, report the blocked check and the specific prerequisite.
+- For destination-sensitive planned writes, use [Guarded writes](references/guarded-write.md).
 - Verify what the procedure actually exercised. Correlate observations to the test data or execution, use the scenario's bounded completion condition for asynchronous effects, and record observations from the relevant authoritative points. Distinguish runner failure or unavailable observation from a measured behavioral divergence. A green suite or HTTP response demonstrates only the assertions and effects actually observed.
 - If an interrupted procedure may have produced an external effect, correlate it using the original operation key and inspect the authoritative state before retrying. Retry only when that state establishes safety or the documented operation guarantees idempotency for the same key. Otherwise report the outcome as inconclusive and preserve the correlation reference.
 - Conclude after required checks and observations are satisfied for the relevant candidate. Extend verification for a material unanswered question or applicable requirement; time or token savings never waive required evidence. Preserve the planned evidence reuse and final-candidate rules.

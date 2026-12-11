@@ -6,7 +6,7 @@
 
 I built Workbench so a fresh agent session can pick up a change from the repository. It can find the relevant code, read what we agreed to change, and see what the checks observed on the tested version.
 
-[Try direct mode](#quickstart) · [See a handoff](#see-a-handoff) · [Explore the skills](#skills-and-integrations) · [Contribute](#contributing)
+[Try direct mode](#quickstart) · [See a handoff](#see-a-handoff) · [Explore the skills](#skills) · [Contribute](#contributing)
 
 [![Workbench integration](https://github.com/correriadev/agentic-workbench/actions/workflows/integration.yml/badge.svg?branch=main)](https://github.com/correriadev/agentic-workbench/actions/workflows/integration.yml)
 
@@ -27,6 +27,18 @@ Open the Workbench checkout in your agent and ask it to run an existing check.
 > Use Execute Scope in direct mode to run this repository's skill synchronization tests. Show the command and what happened.
 
 Direct mode inspects the project, presents its plan in the session, then runs the check and reports what it observed. Use it the same way to make a focused change or run a procedure in your own project. [Execute Scope](skills/execute-scope/SKILL.md#direct-mode)
+
+### Use the Workbench entry
+
+Inspect a repository and open a Workbench run:
+
+```bash
+python skills/workbench/cli.py --root . --intent prepare --request "Inspect repository patterns" --effect read
+```
+
+The result identifies representative files, suggested checks, and a `run_id`. Use that identifier to continue the same execution across CLI calls. The active run journal lives outside the checkout. When assigning an action to a worker, send the `handoff` returned by `dispatch`. [Workbench guide](docs/adr/guides/WORKBENCH.md)
+
+Compare independent session handoffs with the [shared run memory pilot](docs/adr/guides/WORKBENCH.md#shared-run-memory-pilot).
 
 ## See a handoff
 
@@ -49,7 +61,9 @@ A companion test shows what happens when the agreement changes. A revised scope 
 
 ## How it works
 
-**Project Mapper** links code and behavior to the sources that support them. **Project Memory** keeps a documentation index, a short orientation digest, and links to design decisions. Query a usable project map offline. When the map is unavailable or leaves a gap, follow `docs/README.md` and its index, then confirm the relevant facts in current code and tests. If the project has no docs index, start with its root README, manifests, and source. [Project Mapper](skills/project-mapper/SKILL.md) · [Project Memory](skills/project-memory/SKILL.md) · [Context lookup](skills/execute-scope/references/project-map.md)
+[Project Mapper V2](skills/project-mapper-v2/SKILL.md) reconstructs scenarios from external contracts and internal decisions. It links the Markdown explanations through a documentation graph and a digest. Use the [MyMeetings benchmark](benchmarks/project_mapper_v2/README.md) to compare new maps with the fourth run.
+
+**Project Mapper** traces contracts, external dependencies and shared controls to business decisions, scenarios, source files and tests. It can also publish a source graph and portable documentation from the same snapshot. Query a usable SQLite map offline or follow the digest, graph, and guides in a clone. Reopen decisive sources when answering questions about behavior. [Project Mapper](skills/project-mapper/SKILL.md) · [Documentation index](docs/README.md) · [Context lookup](skills/execute-scope/references/project-map.md)
 
 ```mermaid
 flowchart TD
@@ -93,7 +107,7 @@ your-project/
         └── qa.json            Required evidence and assessments
 ```
 
-## Skills and integrations
+## Skills
 
 | Need | Start with |
 | --- | --- |
@@ -101,19 +115,10 @@ your-project/
 | Define a comparison before making a choice | [Experiment Design](skills/experiment-design/SKILL.md) |
 | Brief another agent on an outcome and how to verify it | [Outcome Delegation](skills/outcome-delegation/SKILL.md) |
 | Review the implementation against the agreed scope | [Review Scope](skills/review-scope/SKILL.md) |
-
-The integration forks extend what the skills can investigate, verify, or run.
-
-- **REA fork** adds versioned investigation graphs, rules for governing behavior, and portable evidence. Journey Verifier uses a REA evidence bundle to initialize a separate end-to-end suite. [REA integration](components/rea/README.md)
-- **100x fork** packages generated copies of Project Mapper, New Scope, Execute Scope, and QA Scope in the CLI and Claude plugin. Its engineering workflow uses the same scope, task, and QA contracts. [100x integration](components/100x/README.md)
-- **Phone Harness** supplies device observations for checks run through Execute Scope or Journey Verifier. QA Scope can assess the resulting evidence against the planned requirements. [Phone Harness integration](components/phone-harness/README.md)
+| Verify end-to-end behavior from a checkout or evidence bundle | [Journey Verifier](skills/journey-verifier/SKILL.md) |
 
 [Browse all skills](skills/) · [Read the architecture and testing guides](docs/README.md)
 
 ## Contributing
 
 Share a reproducible issue with the skill, agent, request, and observed result, or send a focused pull request with the checks you ran. [Open an issue](https://github.com/correriadev/agentic-workbench/issues/new) · [Contribution guide](CONTRIBUTING.md)
-
-## Credits
-
-Workbench maintains the canonical skills and tests the handoffs between components. The optional runtimes are pinned forks of the upstream projects. [REA](https://github.com/morluto/rea) · [100x Engineer Skill](https://github.com/DeadInternetStudios/100x-engineer-skill) · [Phone Harness](https://github.com/phone-harness/phone-harness) · [Fork maintenance](upstreams/README.md)

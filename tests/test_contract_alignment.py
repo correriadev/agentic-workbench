@@ -6,7 +6,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 SHARED = ('validate_blueprint', 'task_state', 'task_definition', 'validate_tasks',
-          'validate_task_contract', 'validate_runtime_artifacts')
+          'validate_task_contract', 'validate_runtime_artifacts', 'scoped_acceptance_ids')
 
 
 def functions(skill):

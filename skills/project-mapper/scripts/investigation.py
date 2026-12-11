@@ -46,6 +46,85 @@ def string_list(value, name):
     return value
 
 
+def edge_signature(edge):
+    return edge['source'], edge['relation'], edge['target'], edge['condition']
+
+
+def typed_requirements(requirements, entries=None):
+    seen_ids, seen_values = set(), set()
+    for requirement in requirements:
+        if isinstance(requirement, dict) and 'gap' in requirement:
+            fields(requirement, 'id gap', 'required evidence gap')
+            value = string(requirement['gap'], 'required evidence gap')
+        else:
+            fields(requirement, 'id edge', 'required edge')
+            edge = requirement['edge']
+            fields(edge, 'source relation target condition', 'required edge projection')
+            for endpoint in (edge['source'], edge['target']):
+                string(endpoint, 'required edge endpoint')
+                if ':' in endpoint:
+                    legacy_node(endpoint)
+                elif len(endpoint) > 256:
+                    raise MappingError('required discovery endpoint must be at most 256 characters')
+                if entries is not None:
+                    node_id(endpoint, entries)
+            slug(edge['relation'], 'required edge relation')
+            string(edge['condition'], 'required edge condition', empty=True)
+            value = edge_signature(edge)
+        key = slug(requirement['id'], 'requirement id')
+        if key in seen_ids or value in seen_values:
+            raise MappingError(f'duplicate required relation or ID: {key}')
+        seen_ids.add(key)
+        seen_values.add(value)
+    return requirements
+
+
+def combined_requirements(plan):
+    """Collect the typed source-review obligations for the combined handoff."""
+    if not plan['questions']:
+        raise MappingError('add source questions before staging the combined graph')
+    required = {}
+    for question in plan['questions']:
+        key = question['id']
+        requirements = question.get('required_relations')
+        if (not isinstance(requirements, list) or not requirements
+                or not all(isinstance(item, dict) for item in requirements)):
+            raise MappingError(f'Question {key} needs typed required_relations from the source review.')
+        for requirement in typed_requirements(requirements):
+            required[(key, requirement['id'])] = requirement
+    return required
+
+
+def requirement_projection(requirement, shard):
+    if 'gap' in requirement:
+        gap = requirement['gap']
+        if shard['status'] in ('partial', 'blocked') and gap in shard['gap']:
+            return {'gap': gap}
+    else:
+        expected = edge_signature(requirement['edge'])
+        for claim in shard['claims']:
+            if edge_signature(claim) == expected:
+                return {'claim': claim}
+    return None
+
+
+def required_projections(plan, accepted):
+    """Reconcile every required projection with its own accepted answer."""
+    required = combined_requirements(plan)
+    for (question, key), requirement in required.items():
+        if question not in accepted:
+            raise MappingError(f'Accept the checked source answer for {question} before staging the combined graph.')
+        if requirement_projection(requirement, accepted[question]) is None:
+            if 'edge' in requirement:
+                source, relation, target, condition = edge_signature(requirement['edge'])
+                detail = f'the exact edge {source} -> {relation} -> {target}'
+                detail += f' under {condition!r}' if condition else ' without a condition'
+            else:
+                detail = 'the declared limit in a partial or blocked answer'
+            raise MappingError(f'Required relation {question}/{key} needs {detail} in the accepted source answer.')
+    return required
+
+
 def validate_plan(plan, identity, entries, *, allow_legacy=False):
     if allow_legacy and isinstance(plan, dict) and 'output_language' not in plan:
         fields(plan, 'snapshot questions', 'investigation plan')
@@ -55,14 +134,19 @@ def validate_plan(plan, identity, entries, *, allow_legacy=False):
             raise MappingError('investigation plan requires output_language "en"')
     if plan['snapshot'] != identity or not isinstance(plan['questions'], list):
         raise MappingError('plan requires the current inventory snapshot and a question list')
-    eligible = {entry['path'] for entry in entries if entry['eligible']}
+    by_path = {entry['path']: entry for entry in entries}
+    eligible = {path for path, entry in by_path.items() if entry['eligible']}
     dependencies = {}
     for item in plan['questions']:
         keys = 'id question seeds depends_on'
         if isinstance(item, dict) and 'required_relations' in item:
             keys += ' required_relations'
-            for requirement in string_list(item['required_relations'], 'required relations'):
-                string(requirement, 'required relation')
+            requirements = item['required_relations']
+            if isinstance(requirements, list) and requirements and all(isinstance(row, dict) for row in requirements):
+                typed_requirements(requirements, by_path)
+            else:
+                for requirement in string_list(requirements, 'required relations'):
+                    string(requirement, 'required relation')
         if isinstance(item, dict) and 'node_ids' in item:
             keys += ' node_ids'
             node_ids = string_list(item['node_ids'], 'assigned nodes')

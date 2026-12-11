@@ -42,11 +42,11 @@ class MultidimensionalTest(unittest.TestCase):
 
     def test_unresolved_import_and_package_entry_point(self):
         graph, _, _, _ = self.graph({
-            'package.json': '{"name":"example","bin":{"rea":"scripts/rea.mjs"}}',
-            'scripts/rea.mjs': 'import "./missing.js";\n',
+            'package.json': '{"name":"example","bin":{"demo":"scripts/demo.mjs"}}',
+            'scripts/demo.mjs': 'import "./missing.js";\n',
         })
         links = list(graph.relationships.values())
-        self.assertTrue(any(r['type'] == 'registers' and r['target'] == 'file:scripts/rea.mjs'
+        self.assertTrue(any(r['type'] == 'registers' and r['target'] == 'file:scripts/demo.mjs'
                             for r in links))
         self.assertTrue(any(r['type'] == 'imports' and r['state'] == 'unresolved'
                             for r in links))
@@ -74,7 +74,7 @@ class MultidimensionalTest(unittest.TestCase):
         graph, _, _, _ = self.graph({
             'src/server/tools.ts': '''export const bindTools = () => ({
                 analyze_javascript_application: {
-                    run: () => process.env.REA_ASAR_MAX_LISTING_BYTES,
+                    run: () => process.env.APP_MAX_LISTING_BYTES,
                 },
             });
             const text = "not_real_tool: { run: () => 2 }";
@@ -84,16 +84,16 @@ class MultidimensionalTest(unittest.TestCase):
         names = {item['name'] for item in graph.nodes.values()}
         self.assertIn('bindTools', names)
         self.assertIn('analyze_javascript_application', names)
-        self.assertIn('REA_ASAR_MAX_LISTING_BYTES', names)
+        self.assertIn('APP_MAX_LISTING_BYTES', names)
         self.assertNotIn('not_real_tool', names)
         self.assertNotIn('unused_tool', names)
         for key, value in graph.nodes.items():
-            if value['name'] in {'bindTools', 'analyze_javascript_application', 'REA_ASAR_MAX_LISTING_BYTES'}:
+            if value['name'] in {'bindTools', 'analyze_javascript_application', 'APP_MAX_LISTING_BYTES'}:
                 evidence = [graph.observations[observation] for node, observation in graph.node_observations if node == key]
                 self.assertTrue(evidence)
                 self.assertTrue(all(item['authority'] == 'candidate' for item in evidence))
 
-    def test_candidates_are_not_specific_to_rea_and_coverage_counts_relations(self):
+    def test_candidates_are_not_specific_to_one_tool_and_coverage_counts_relations(self):
         graph, coverage, _, _ = self.graph({
             'app/bindings.ts': '''export const definitions = {
               calculate_total: { run: () => process.env.API_ENDPOINT },
@@ -137,12 +137,12 @@ class MultidimensionalTest(unittest.TestCase):
     def test_optional_chaining_config_candidates(self):
         graph, _, _, _ = self.graph({
             'app/config.ts': '''
-              let first = options.environment?.REA_ASAR_MAX_LISTING_BYTES;
+              let first = options.environment?.APP_MAX_LISTING_BYTES;
               let second = options.config?.['SERVICE_URL'];
             ''',
         })
         names = {item['name'] for item in graph.nodes.values()}
-        self.assertIn('REA_ASAR_MAX_LISTING_BYTES', names)
+        self.assertIn('APP_MAX_LISTING_BYTES', names)
         self.assertIn('SERVICE_URL', names)
 
 

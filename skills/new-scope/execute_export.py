@@ -10,7 +10,16 @@ def sha(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def load_json(path):
+def load_json(path, *, storage='legacy'):
+    if storage == 'sqlite':
+        import importlib.util
+        adapter = Path(__file__).resolve().parents[1] / 'workbench/contract_store.py'
+        if adapter.is_symlink() or not adapter.is_file():
+            raise ValueError('SQLite contract adapter is unavailable')
+        spec = importlib.util.spec_from_file_location('workbench_contract_store', adapter)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module.read(path)[0]
     if not path.exists():
         return None
     if path.is_symlink() or not path.is_file():
@@ -21,14 +30,14 @@ def load_json(path):
     return value
 
 
-def export_execute_scope(db, folder, metadata, scope_bytes, root_map=None):
+def export_execute_scope(db, folder, metadata, scope_bytes, root_map=None, *, storage='legacy'):
     root_map = root_map or {}
     source = folder / 'context.sqlite'
     if any((folder / ('context.sqlite' + suffix)).exists() for suffix in ('-wal', '-journal')):
         raise ValueError('Close active New Scope writers before exporting')
     source_hash = sha(source.read_bytes())
     scope_hash = sha(scope_bytes)
-    qa = load_json(folder / 'qa.json')
+    qa = load_json(folder / 'qa.json', storage=storage)
     contract = qa.get('contract') if qa else None
     if qa and (not isinstance(contract, dict) or contract.get('change_id') != metadata['change_id']
                or contract.get('scope_revision') != scope_hash):
@@ -115,7 +124,7 @@ def export_execute_scope(db, folder, metadata, scope_bytes, root_map=None):
                 changed = True
         if not changed:
             break
-    prior = load_json(folder / 'tasks.json')
+    prior = load_json(folder / 'tasks.json', storage=storage)
     evidence = prior.get('evidence', []) if prior else []
     if not isinstance(evidence, list):
         raise ValueError('Prior task evidence must be an array')

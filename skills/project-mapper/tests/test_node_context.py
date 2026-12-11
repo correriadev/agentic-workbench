@@ -10,8 +10,8 @@ from test_investigation import accept, add_question, publish_investigation, save
 class NodeContext(unittest.TestCase):
     def test_node_exposes_direct_reviewed_context_in_both_directions(self):
         with test_directory() as repo:
-            revision = fixture(repo, {'package.json': '{"bin":{"rea":"scripts/rea.mjs"}}\n',
-                                      'scripts/rea.mjs': 'export const main = () => 1;\n',
+            revision = fixture(repo, {'package.json': '{"bin":{"demo":"scripts/demo.mjs"}}\n',
+                                      'scripts/demo.mjs': 'export const main = () => 1;\n',
                                       'other.js': 'export const unrelated = true;\n'})
             invoke(repo, 'map', '--commit', revision)
             run = invoke(repo, 'investigate', '--commit', revision)
@@ -19,7 +19,7 @@ class NodeContext(unittest.TestCase):
             page = invoke(repo, 'read-input', run['run'], 'entry', 'package.json', '--count', '1')
             anchor = dict(path='package.json', content_id=page['content_id'], start=1, end=1)
             definitions = [
-                dict(id='entry-context', title='CLI entry', summary='The package exposes the REA executable.',
+                dict(id='entry-context', title='CLI entry', summary='The package exposes the demo executable.',
                      terms=['launch'], content={'role': 'CLI entry'},
                      support=[dict(pointer='/role', evidence=[anchor])]),
                 dict(id='execution-context', title='Execution', summary='The executable starts the launcher.',
@@ -44,7 +44,7 @@ class NodeContext(unittest.TestCase):
                              {('entry-context', 'outgoing', 'explained-by'),
                               ('execution-context', 'incoming', 'describes')})
             self.assertEqual({c['summary'] for c in contexts},
-                             {'The package exposes the REA executable.', 'The executable starts the launcher.'})
+                             {'The package exposes the demo executable.', 'The executable starts the launcher.'})
             self.assertTrue(all(c['evidence'][0]['path'] == 'package.json' for c in contexts))
             self.assertEqual(invoke(repo, 'open', 'entry-context')['content']['role'], 'CLI entry')
             discovery = invoke(repo, 'node', 'entry-context')['nodes'][0]

@@ -1,0 +1,18 @@
+1. Which proposal lists can a Meetings client request and how do visibility and access differ?
+2. Can the Compose backend SQL setting override the connection used at startup? Explain precedence and uncertainty.
+3. Does backend startup establish that migrations have completed? Identify timing and dependencies.
+4. How does the API represent an invalid command versus a broken business rule?
+5. What if publishing succeeds but recording outbox completion fails in Meetings?
+6. What happens when a confirmed or expired registration is confirmed again? Where is that checked by tests?
+7. Does declining attendance have the same waitlist effect as removing an attendee? Who gets the place?
+8. How is the next expiration determined when renewing an active versus lapsed subscription and which test covers it?
+9. Who actually creates the proposal for verification after the proposal event, and what work precedes that action?
+10. How does a proposed group travel from publication to persistence in the receiving module? Where can progress stop?
+11. What exact SQL condition restricts personal proposal reads, and where does its parameter come from?
+12. Which Compose dependency determines backend startup order, and what does it guarantee?
+13. Which assertion checks renewal of an active subscription? Identify the specific method, inputs and expected result.
+14. Does a test exercise expiration exactly at the time of renewal? Explain the rule, tested boundaries and evidence limits.
+15. Which downstream capabilities can a change to renewal dates affect, and through what mechanism?
+16. Identify an internal operation with no demonstrated external trigger. Explain the evidence and limits of that conclusion.
+17. What behavior depends on a compilation variant, and which checks still apply?
+18. Which current architectural choice diverges from historical documentation? Identify both sides.

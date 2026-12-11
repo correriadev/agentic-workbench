@@ -15,7 +15,7 @@ updated: 2026-11-19
 
 ## MINIMUM LOCAL GRAPH
 
-Proposed contract, not an implemented CLI. Use an explicit immutable commit input for the first prototype. Build and refresh locally with no application execution or network dependency. The skill can use its own extraction helpers and native agent reasoning where evidence needs interpretation. It must still run without another skill, MCP, REA, CBM or Jev.
+Proposed contract, not an implemented CLI. Use an explicit immutable commit input for the first prototype. Build and refresh locally with no application execution or network dependency. The skill can use its own extraction helpers and native agent reasoning where evidence needs interpretation. It must still run without another skill, MCP, CBM or Jev.
 
 | Record | Minimum information and invariant |
 |---|---|

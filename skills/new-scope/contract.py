@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Write and query one New Scope specification using only Python and SQLite."""
 import argparse
-from contextlib import closing
+from contextlib import closing, contextmanager, nullcontext, ExitStack
 import hashlib
 import json
 import os
@@ -32,6 +32,77 @@ TABLES = {
 }
 IMMUTABLE = {"sources", "evidence"}
 JSON_FIELDS = {"details", "observations"}
+
+
+def ensure_legacy_authority(folder, *, allow_replica=False):
+    """Fail closed when an imported change is owned by another checkout."""
+    if folder.parent.name != 'specs' or folder.parent.parent.name != 'docs':
+        return
+    root = folder.parents[2].resolve(strict=True)
+    local = root / '.project-agent'
+    work = local / 'work'
+    database = work / 'workbench.sqlite'
+    if any(path.is_symlink() for path in (local, work, database)):
+        raise ValueError('Local authority path cannot traverse a symlink')
+    if not database.exists():
+        return
+    if not database.is_file() or database.stat().st_nlink != 1:
+        raise ValueError('Local authority database is unsafe')
+    marker = local / 'identity.json'
+    if marker.is_symlink() or not marker.is_file():
+        raise ValueError('Local authority has no checkout identity')
+    identity = json.loads(marker.read_text(encoding='utf-8'))
+    if not isinstance(identity, dict) or identity.get('project_root') != str(root):
+        raise ValueError('Local authority belongs to a different checkout')
+    with sqlite3.connect(database.resolve().as_uri() + '?mode=ro', uri=True) as db:
+        db.execute('PRAGMA trusted_schema=OFF')
+        row = db.execute('SELECT a.root,c.owner FROM authorities a JOIN changes c ON c.change_id=a.change_id WHERE a.change_id=?', (folder.name,)).fetchone()
+    if row and row[0] != str(root) and not allow_replica:
+        raise ValueError('This checkout is not the authoritative writer for this change')
+    if row and row[1] == 'sqlite':
+        raise ValueError('SQLite is authoritative for this change; legacy contract access is disabled')
+
+
+@contextmanager
+def _file_lock(path, mode):
+    if path.is_symlink():
+        raise ValueError('Contract lock cannot traverse a symlink')
+    with path.open(mode) as stream:
+        if os.name == 'nt':
+            import msvcrt
+            if mode == 'a+b' and stream.tell() == 0:
+                stream.write(b'\0')
+                stream.flush()
+            stream.seek(0)
+            msvcrt.locking(stream.fileno(), msvcrt.LK_LOCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(stream.fileno(), fcntl.LOCK_EX)
+        yield
+
+
+@contextmanager
+def legacy_write_lock(folder, *, allow_replica=False):
+    # This persistent shared lock lives outside the standalone change artifacts.
+    guard = folder.parent / ('.contract-' + folder.name + '.guard')
+    with _file_lock(guard, 'a+b'):
+        ensure_legacy_authority(folder, allow_replica=allow_replica)
+        yield
+
+
+@contextmanager
+def sqlite_projection_lock(folder):
+    import importlib.util
+    adapter = Path(__file__).resolve().parents[1] / 'workbench/contract_store.py'
+    if adapter.is_symlink() or not adapter.is_file():
+        raise ValueError('SQLite contract adapter is unavailable')
+    spec = importlib.util.spec_from_file_location('workbench_contract_store', adapter)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    guard = folder.parent / ('.contract-' + folder.name + '.guard')
+    with _file_lock(guard, 'a+b'):
+        module.require_authority(folder)
+        yield
 
 
 def encode(value):
@@ -332,10 +403,10 @@ def render(db, folder):
 
 def portable_roots(folder):
     root = folder.parents[2]
-    marker = root / '.100x/evidence-root-maps' / (folder.name + '.json')
+    marker = root / '.workbench/evidence-root-maps' / (folder.name + '.json')
     if not marker.exists() and not marker.is_symlink():
         return {}
-    if any(path.is_symlink() for path in (root / '.100x', marker.parent, marker)):
+    if any(path.is_symlink() for path in (root / '.workbench', marker.parent, marker)):
         raise ValueError('Portable evidence mapping traverses a symlink')
     state = json.loads(marker.read_text(encoding='utf-8'))
     if (not isinstance(state, dict) or state.get('version') != 1 or state.get('change_id') != folder.name
@@ -371,6 +442,7 @@ def main():
     parser.add_argument("--lines", nargs=2, type=int, metavar=("START", "END"), help="inclusive source-ref lines")
     parser.add_argument("--expect-content-id", help="verify the source against a Project Mapper locator")
     parser.add_argument("--excerpt", action="store_true", help="include the text of the selected source-ref lines")
+    parser.add_argument('--storage', choices=['legacy', 'sqlite'], default='legacy')
     args = parser.parse_args()
     folder = args.folder.absolute()
     invalid_folder = "Use a non-symlink docs/specs/<kebab-case-change-id> directory"
@@ -381,6 +453,8 @@ def main():
     if folder.resolve() != folder:
         raise ValueError(invalid_folder)
     operation = args.operation
+    if args.storage == 'sqlite' and operation not in {'export-execute-scope', 'export-forge'}:
+        raise ValueError('SQLite storage is supported only for task projection')
     root_map = portable_roots(folder)
     if operation == "source-ref":
         root = args.project_root.resolve() if args.project_root is not None else folder.parents[2]
@@ -397,7 +471,10 @@ def main():
         folder.mkdir(parents=True, exist_ok=True)
     writable = operation in {"init", "apply", "render-scope"}
     mode = "rwc" if operation == "init" else "rw" if writable else "ro"
-    with closing(sqlite3.connect(f"{path.as_uri()}?mode={mode}", uri=True)) as db, db:
+    lock = (sqlite_projection_lock(folder) if args.storage == 'sqlite' else
+            legacy_write_lock(folder, allow_replica=not writable) if writable or operation in {'export-execute-scope', 'export-forge'}
+            else nullcontext())
+    with lock, closing(sqlite3.connect(f"{path.as_uri()}?mode={mode}", uri=True)) as db, db:
         db.row_factory = sqlite3.Row
         db.execute("PRAGMA foreign_keys=ON")
         if operation == "init":
@@ -432,7 +509,7 @@ def main():
             scope_bytes = current_scope(db, folder)
             if scope_bytes is None:
                 raise ValueError("Render the current New Scope scope before exporting")
-            result = export_execute_scope(db, folder, metadata(db), scope_bytes, root_map)
+            result = export_execute_scope(db, folder, metadata(db), scope_bytes, root_map, storage=args.storage)
         else:
             result = assess(db, root_map=root_map)
             if operation == "validate":

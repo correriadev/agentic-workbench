@@ -99,7 +99,7 @@ class CandidateEvidence(unittest.TestCase):
                        qa_revision=self.revision, status=verdict, findings=findings)
         return self.write(QA, "qa-check", payload, "qa.json", status=status)
 
-    def export_fixture(self, artifact_ref='.100x/evidence/result.json'):
+    def export_fixture(self, artifact_ref='.workbench/evidence/result.json'):
         (self.root / 'app.py').write_text('value = 1\n', encoding='utf-8')
         artifact = self.root / artifact_ref
         if artifact_ref != 'app.py':
@@ -115,7 +115,7 @@ class CandidateEvidence(unittest.TestCase):
         bundle = Path(destination.name) / 'evidence.zip'
         self.cli(QA, 'export-evidence', '--project-root', str(self.root), '--bundle', str(bundle))
         moved = Path(destination.name) / 'checkout'
-        shutil.copytree(self.root, moved, ignore=shutil.ignore_patterns('.100x'))
+        shutil.copytree(self.root, moved, ignore=shutil.ignore_patterns('.workbench'))
         return bundle, moved, candidate
 
     def relocated_cli(self, moved, *args):
@@ -169,11 +169,11 @@ class CandidateEvidence(unittest.TestCase):
     def test_summary_tracks_the_current_candidate_and_contract(self):
         source = self.root / 'app.py'
         source.write_text('value = 1\n', encoding='utf-8')
-        artifact = self.root / '.100x/evidence/result.json'
+        artifact = self.root / '.workbench/evidence/result.json'
         artifact.parent.mkdir(parents=True)
         artifact.write_text('{"dispatch_count": 0}', encoding='utf-8')
         candidate = self.cli(QA, 'candidate', '--project-root', str(self.root))['candidate']
-        self.record('current', {'dispatch_count': 0}, candidate=candidate, artifact_ref='.100x/evidence/result.json')
+        self.record('current', {'dispatch_count': 0}, candidate=candidate, artifact_ref='.workbench/evidence/result.json')
         self.task['status'] = 'completed'
         self.task['phase'] = 'completed'
         self.write(EXECUTOR, 'build', self.plan, 'tasks.json')
@@ -241,7 +241,7 @@ class CandidateEvidence(unittest.TestCase):
         def invoke(*args): return self.relocated_cli(moved, *args)
         imported = invoke('import-evidence', '--project-root', str(moved), '--bundle', str(bundle))
         self.assertEqual(imported.returncode, 0, imported.stderr)
-        self.assertEqual((moved / '.100x/evidence/result.json').read_text(), '{"dispatch_count": 0}')
+        self.assertEqual((moved / '.workbench/evidence/result.json').read_text(), '{"dispatch_count": 0}')
         summary = invoke('summary', '--project-root', str(moved),
                          '--environment-json', json.dumps({'T1/check-1': 'Fixture'}))
         self.assertEqual(summary.returncode, 0, summary.stderr)
@@ -255,7 +255,7 @@ class CandidateEvidence(unittest.TestCase):
         self.assertEqual(json.loads(preflight.stdout)['effective_project_path'], str(moved.resolve()))
         no_environment = invoke('summary', '--project-root', str(moved))
         self.assertEqual(json.loads(no_environment.stdout)['status'], 'INCONCLUSIVE')
-        (moved / '.100x/evidence/result.json').write_text('{"dispatch_count": 1}', encoding='utf-8')
+        (moved / '.workbench/evidence/result.json').write_text('{"dispatch_count": 1}', encoding='utf-8')
         changed = invoke('summary', '--project-root', str(moved),
                          '--environment-json', json.dumps({'T1/check-1': 'Fixture'}))
         self.assertEqual(json.loads(changed.stdout)['status'], 'INCONCLUSIVE')
@@ -273,14 +273,14 @@ class CandidateEvidence(unittest.TestCase):
 
     def test_import_preserves_existing_conflicting_files(self):
         bundle, moved, _ = self.export_fixture()
-        existing = moved / '.100x/evidence/result.json'
+        existing = moved / '.workbench/evidence/result.json'
         existing.parent.mkdir(parents=True)
         existing.write_text('owner data', encoding='utf-8')
         result = self.relocated_cli(moved, 'import-evidence', '--project-root', str(moved), '--bundle', str(bundle))
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('overwrite', result.stderr.lower())
         self.assertEqual(existing.read_text(), 'owner data')
-        self.assertFalse((moved / '.100x/evidence-root-maps/check-candidate.json').exists())
+        self.assertFalse((moved / '.workbench/evidence-root-maps/check-candidate.json').exists())
 
     def test_import_rejects_changed_source_and_removes_new_evidence(self):
         bundle, moved, _ = self.export_fixture()
@@ -289,8 +289,8 @@ class CandidateEvidence(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('do not match', result.stderr.lower())
         self.assertEqual((moved / 'app.py').read_text(), 'value = 2\n')
-        self.assertFalse((moved / '.100x/evidence/result.json').exists())
-        self.assertFalse((moved / '.100x/evidence-root-maps/check-candidate.json').exists())
+        self.assertFalse((moved / '.workbench/evidence/result.json').exists())
+        self.assertFalse((moved / '.workbench/evidence-root-maps/check-candidate.json').exists())
 
     def test_import_rejects_a_tampered_object(self):
         bundle, moved, _ = self.export_fixture()
@@ -305,7 +305,7 @@ class CandidateEvidence(unittest.TestCase):
         result = self.relocated_cli(moved, 'import-evidence', '--project-root', str(moved), '--bundle', str(altered))
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('digest mismatch', result.stderr.lower())
-        self.assertFalse((moved / '.100x/evidence-root-maps/check-candidate.json').exists())
+        self.assertFalse((moved / '.workbench/evidence-root-maps/check-candidate.json').exists())
 
     def test_import_accepts_the_same_project_via_a_directory_alias(self):
         bundle, moved, _ = self.export_fixture()
@@ -316,15 +316,15 @@ class CandidateEvidence(unittest.TestCase):
             self.skipTest('The platform cannot create symlinks')
         result = self.relocated_cli(alias, 'import-evidence', '--project-root', str(alias), '--bundle', str(bundle))
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual((moved / '.100x/evidence/result.json').read_text(), '{"dispatch_count": 0}')
+        self.assertEqual((moved / '.workbench/evidence/result.json').read_text(), '{"dispatch_count": 0}')
 
     def test_import_does_not_follow_an_evidence_directory_symlink(self):
         bundle, moved, _ = self.export_fixture()
         outside = moved.parent / 'outside'
         outside.mkdir()
-        (moved / '.100x').mkdir()
+        (moved / '.workbench').mkdir()
         try:
-            (moved / '.100x/evidence').symlink_to(outside, target_is_directory=True)
+            (moved / '.workbench/evidence').symlink_to(outside, target_is_directory=True)
         except (OSError, NotImplementedError):
             self.skipTest('The platform cannot create symlinks')
         result = self.relocated_cli(moved, 'import-evidence', '--project-root', str(moved), '--bundle', str(bundle))
@@ -334,7 +334,7 @@ class CandidateEvidence(unittest.TestCase):
 
     def test_export_refuses_an_artifact_changed_after_assessment(self):
         bundle, _, _ = self.export_fixture()
-        (self.root / '.100x/evidence/result.json').write_text('altered', encoding='utf-8')
+        (self.root / '.workbench/evidence/result.json').write_text('altered', encoding='utf-8')
         result = self.cli(QA, 'export-evidence', '--project-root', str(self.root),
                           '--bundle', str(bundle.with_name('must-not-exist.zip')), status=1)
         self.assertIn('missing or changed', result.lower())
@@ -371,7 +371,7 @@ class CandidateEvidence(unittest.TestCase):
         binary.parent.mkdir(parents=True)
         binary.write_bytes(b'compiled version one')
         binary.chmod(0o755)
-        artifact = self.root / '.100x/evidence/result.json'
+        artifact = self.root / '.workbench/evidence/result.json'
         artifact.parent.mkdir(parents=True)
         artifact.write_text('{"dispatch_count": 0}', encoding='utf-8')
         candidate = self.cli(QA, 'candidate', '--project-root', str(self.root))['candidate']
@@ -391,7 +391,7 @@ class CandidateEvidence(unittest.TestCase):
         self.write(EXECUTOR, 'build', self.plan, 'tasks.json')
         self.plan['evidence'].append(dict(id='binary', event='result', attempt_id='start-binary', status='observed',
                                           candidate_after=candidate, environment_after='Fixture', exit_code=0,
-                                          artifact_ref='.100x/evidence/result.json', test_refs=['test_no_dispatch'],
+                                          artifact_ref='.workbench/evidence/result.json', test_refs=['test_no_dispatch'],
                                           assertions=['Expect zero.'], observed_values={'dispatch_count': 0},
                                           runtime_artifacts_after=products))
         self.plan['evidence'][-1]['runtime_artifacts_after'] = {'bin/Debug/App.dll': 'sha256:' + '0' * 64}
@@ -410,7 +410,7 @@ class CandidateEvidence(unittest.TestCase):
         bundle = Path(destination.name) / 'runtime.zip'
         self.cli(QA, 'export-evidence', '--project-root', str(self.root), '--bundle', str(bundle))
         moved = Path(destination.name) / 'checkout'
-        shutil.copytree(self.root, moved, ignore=shutil.ignore_patterns('.100x', 'bin'))
+        shutil.copytree(self.root, moved, ignore=shutil.ignore_patterns('.workbench', 'bin'))
         imported = self.relocated_cli(moved, 'import-evidence', '--project-root', str(moved), '--bundle', str(bundle))
         self.assertEqual(imported.returncode, 0, imported.stderr)
         self.assertEqual((moved / 'bin/Debug/App.dll').read_bytes(), b'compiled version one')

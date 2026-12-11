@@ -2,7 +2,9 @@ Investigate the single question in Assignment. First compare its snapshot and qu
 
 When the question has `node_ids` or `graph_unit`, start with `python MAPPER ROOT graph-unit RUN ID --summary`, then page through seeds, nodes and edges with `--node-offset N --edge-offset M --expect-graph HASH`. Use the returned `graph_fingerprint` and restart if it changes. `next_nodes` and `next_edges` mark remaining pages. For a batch, compare the returned question fingerprint with the assignment. Use `node NODE_ID --run RUN` or `trace NODE_ID --run RUN` for evidence and frontier. A candidate, even with a resolved file match, is a lead. Verify its meaning in source.
 
-For `scope.kind=file`, inspect each assigned seed for its responsibility and direct interface or declaration. Record material unchecked seeds and boundaries. For `scope.kind=flow`, start at `scope.anchor` and trace only the named operation to its first material effect or unresolved handoff. Follow actual references beyond the seed files as needed. Bind each relevant call to its target and guard. Check dependency registration and selection, persistence or integration, and tests that exercise the same path. Cite the caller and target, declaration and consumer, or writer and destination as applicable. Report the exact reference and the evidence missing at the first unresolved continuation. If a later question would be useful, return a follow-up lead.
+Start outside the implementation. For `scope.kind=file`, account for every seed and node. Compare input and output contracts, resources, registrations, package use, build variants and effective settings with actual readers and writers. Check neighboring units and reverse from unclaimed effects. Record unmatched declarations, unsupported bindings and unchecked seeds. Scheduling by path or graph signal is a lead only.
+
+For `scope.kind=flow`, follow `scope.anchor` through the last supported observable outcome, including deferred work and failures. Cross the seed boundary when needed. Match transport, destination, version and shape before joining two parties. Reconstruct ordered cross-cutting controls and exceptions for each caller. Contrast outcomes when the decisive condition changes. Explain the business constraint, architectural choice and consequences before locating layers, symbols and tests. Cite documented rationale or label a reconstructed choice and unknown intent. At an unresolved handoff identify the missing evidence, affected outcome and next lead. Continue other supported branches.
 
 Write in English even when the source, question or repair comes in another language. Use English for invented IDs, relation names, headings, search terms, nested JSON keys and descriptions, conditions, gaps and handoffs. Preserve source-owned identifiers, units and wire values exactly. Summarize non-English prose in English with its locator. For a localized string matched by code, cite the comparison and explain it in English. Reproduce the literal only if required for exact lookup or interoperability.
 
@@ -24,6 +26,13 @@ For delivery, follow a runnable target to its caller, trigger, produced artifact
 
 Before submission run `python MAPPER ROOT preflight RUN ID` on your owned draft. Correct rejected endpoints or locators against the snapshot. Use `file:` for an eligible source path. Use `artifact:` for a generated output when its writer establishes that identity.
 
-For each planned `required_relations` item, append `--covers REQUIREMENT CLAIM` using 1-based positions in the two lists. Check each mapped claim's direction, condition and direct connection against its cited source. An index match only records your proposed correspondence. For an unmapped requirement, investigate or state the specific gap in a partial or blocked shard. A supported scoped absence can answer a negative question. Rerun preflight on the final draft after edits. The supervisor reviews meaning and accepts separately.
+For typed `required_relations`, preflight looks for each exact edge in the
+claims or exact known gap in a partial or blocked shard. Preserve the
+requirement's direction, identities and condition, and cite what establishes
+the claim. Return a lead if the pinned evidence contradicts a requirement.
+For standalone string requirements, append `--covers REQUIREMENT CLAIM`
+using 1-based positions to propose a correspondence. A supported scoped
+absence can answer a negative question. Rerun preflight on the final draft.
+The supervisor reviews meaning and accepts separately.
 
 Return only `{"id":…,"shard":…,"lead":…,"error":…}`. Supply a path or null for the shard, null or `{"question":…,"at":…}` for a follow-up lead with its locator, and null or a short operational error. On Repair, revisit the affected finding or evidence.

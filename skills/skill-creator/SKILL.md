@@ -88,8 +88,8 @@ After creating or updating a skill in `skills/<skill-name>/`:
 2. **Audit Token Footprint:** Verify zero duplicate policy tokens, zero repeated section procedures, and strict `Static -> Semi-Static -> Dynamic Suffix` ordering in any subagent dispatch instructions.
 3. **Update Architecture Docs (if adding/removing a skill):** Register new skills in `docs/adr/ARCHITECTURE.md` and regenerate the documentation graph:
    ```powershell
-   python skills/project-memory/scripts/generate_docs_graph.py docs
-   python skills/project-memory/scripts/validate_ontology.py docs
+   python skills/project-mapper/scripts/generate_docs_graph.py docs
+   python skills/project-mapper/scripts/validate_ontology.py docs
    ```
 4. **Synchronize to Agent Environments:** Propagate canonical skills to Antigravity, Codex, OpenCode, and Claude:
    ```powershell

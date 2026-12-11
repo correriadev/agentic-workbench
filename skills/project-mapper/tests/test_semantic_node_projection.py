@@ -10,8 +10,8 @@ from test_investigation import accept, add_question, publish_investigation, save
 class SemanticNodeProjection(unittest.TestCase):
     def test_fields_keep_support_and_conflicting_discoveries_separate(self):
         with test_directory() as repo:
-            revision = fixture(repo, {'package.json': '{"bin":{"rea":"scripts/rea.mjs"}}\n',
-                                      'scripts/rea.mjs': 'export const main = () => 1;\n',
+            revision = fixture(repo, {'package.json': '{"bin":{"demo":"scripts/demo.mjs"}}\n',
+                                      'scripts/demo.mjs': 'export const main = () => 1;\n',
                                       'other.js': 'export const other = 1;\n'})
             invoke(repo, 'map', '--commit', revision)
             run = invoke(repo, 'investigate', '--commit', revision)
@@ -21,7 +21,7 @@ class SemanticNodeProjection(unittest.TestCase):
             definitions = [
                 dict(id='entry-context', title='CLI entry', summary='The package declares a CLI entry.',
                      terms=['entry'], content={'role': 'CLI entry', 'behavior': 'Starts the launcher',
-                                               'dependencies': [{'node': 'file:scripts/rea.mjs',
+                                               'dependencies': [{'node': 'file:scripts/demo.mjs',
                                                                  'unverified': 'must not leak'}],
                                                'gaps': ['Runtime behavior remains unknown.'],
                                                'unrelated': 'not part of this projection'},
@@ -57,7 +57,7 @@ class SemanticNodeProjection(unittest.TestCase):
             self.assertEqual(first['fields']['role'][0]['value'], 'CLI entry')
             self.assertEqual(first['fields']['role'][0]['evidence'][0]['path'], 'package.json')
             self.assertEqual(first['fields']['dependencies'][0]['pointer'], '/dependencies/0/node')
-            self.assertEqual(first['fields']['dependencies'][0]['value'], 'file:scripts/rea.mjs')
+            self.assertEqual(first['fields']['dependencies'][0]['value'], 'file:scripts/demo.mjs')
             self.assertNotIn('must not leak', repr(context))
             self.assertEqual(first['fields']['gaps'][0]['value'], ['Runtime behavior remains unknown.'])
             self.assertEqual(entries['alternate-context']['fields']['role'][0]['value'], 'Another role')

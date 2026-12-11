@@ -1,5 +1,10 @@
 # Investigation protocol
 
+For a combined map or refresh, start with the
+[publication tools](../SKILL.md#publication-tools). Use the shared commands
+below for working with plans and shards. The graph-only recipes apply to
+standalone investigations.
+
 ## JSON export
 
 `python "<mapper>" . export --output map.json` streams the published SQLite tables to a new file inside `.project-mapper/`. It never overwrites an existing file. SQLite remains authoritative; editing the JSON does not change the graph. The export includes snapshot metadata, graph, semantic discoveries, evidence, inventory and coverage. It contains the graph's stored content, including accepted findings; review before sharing.
@@ -8,7 +13,7 @@ Add `--dimension NAME` to select matching memberships, all edges incident to tho
 
 ## Multidimensional map
 
-Start with `python "<mapper>" . map --commit HEAD` (or `--worktree`). The command inventories the snapshot and publishes `.project-mapper/graph.sqlite` plus its README. It reads source without running target code. `search` returns structural node candidates as well as discoveries, `node KEY` shows evidence and adjacent relationships, and `trace KEY` traverses them. Start with `coverage --summary` and `dimensions --summary`; use `coverage --area PATH` for details before interpreting missing results.
+Start with `python "<mapper>" . map --commit HEAD` (or `--worktree`) for the dedicated static source graph. The command inventories the snapshot and publishes `.project-mapper/graph.sqlite` plus its README. For the combined workflow, `--docs-run <working-directory>` starts an agent investigation as described in [Inventory](stages/inventory.md). Managed documentation outputs are outside the combined worktree source fingerprint. Mapper reads source without running target code. `search` returns structural node candidates as well as discoveries, `node KEY` shows evidence and adjacent relationships, and `trace KEY` traverses them. Start with `coverage --summary` and `dimensions --summary` before interpreting missing results.
 
 ### Refresh a committed map
 
@@ -40,7 +45,7 @@ To add reviewed semantic findings, run `investigate --from-graph` on the same sn
 
 Run `python "<mapper>" . investigate --commit REV --from-graph` using the published map's exact revision (or `--worktree --from-graph` for its unchanged worktree). The mapper checks and replays that graph once, derives `plan.json` from its node IDs and saves `graph-plan.json` as an informational coverage report. Per-unit limits bound the assigned inputs without imposing a repository-wide task limit. Directory-based areas are scheduling buckets, not architectural claims. Nodes can appear in multiple units; unreadable inputs, submodules and nodes without usable source paths remain explicit boundaries or gaps.
 
-File assignments ask what each seed establishes locally. They include readable files regardless of whether the profile found an entrypoint or references. Flow assignments start at `scope.anchor`, a detected entrypoint or source reference, and collect bounded leads. Read the source to confirm each step and stop at the first material effect or unresolved handoff. Inspect the first unverified continuation and any linked test definitions. The graph can locate references. Effective registration, runtime conditions, test executions and deployments require their own evidence. Preserve the IDs, questions and accepted decisions of an existing run. Add needed flow questions with an assigned anchor and a concrete boundary. Keep prior partial results until a reviewer accepts new evidence for their gaps.
+For a new graph-derived plan, inspect boundary leads first, then controls and remaining files. The order uses inventory signals, graph memberships and external references. File groups still cover readable paths with no recognized signal. Reconcile declarations against effects before inferring use cases. Flow assignments start at `scope.anchor` and collect bounded leads. Trace beyond those leads through controls, business decisions, immediate and deferred effects and test definitions. Record each unresolved transition with the missing evidence. Apply the [same discovery method](stages/discover.md#investigate) across assignments. Preserve the IDs, questions and accepted decisions of an existing run. Add needed flow questions with an assigned anchor and a concrete boundary. Keep prior partial results until a reviewer accepts new evidence for their gaps.
 
 Use `check-plan RUN --summary` for counts and fingerprint, `check-plan RUN --list --offset 0 --limit 50` for paginated units and progress, and `check-plan RUN --question ID` for one complete assignment. Review all authored questions, including unanswered ones, before confirming the fingerprint; the summary alone does not constitute that review. Group independent units by area or another evidence-based work split and use `worker-prompt RUN ID --also ID2` to dispatch them together. Each unit still owns its own shard and review decision.
 
@@ -69,7 +74,17 @@ Commit mode reads Git blobs. Worktree mode includes tracked files and eligible u
 
 ## Plan and resume
 
-Preserve the initial snapshot identity in `plan.json`. Keep `output_language` set to `en`. Write each question in English, including questions suggested by local-language documentation. Record the question this repository raises, its seed paths and any prerequisites. Use the smallest set of questions that can explain the requested behavior. Give each question a stable lowercase slug and use `depends_on` where acceptance relies on an earlier finding. Inspect existing questions, shards and decisions before resuming the same run.
+For a combined run, [check its status](../SKILL.md#publication-tools) and
+continue with the reported action. For a standalone investigation, inspect
+the existing questions, shards and decisions before resuming.
+
+Preserve the initial snapshot identity in `plan.json`. Keep `output_language`
+set to `en`. Give each question a stable lowercase slug, seed paths, and
+`depends_on` prerequisites when acceptance relies on earlier findings. Use
+the smallest set of questions that establishes the requested behavior. For
+combined questions, include the typed `required_relations` from
+[source verification](stages/discover.md#verify-decisive-findings). This
+example is for a standalone question:
 
 ```json
 {"snapshot":"<identity>","output_language":"en","questions":[{"id":"launch","question":"Which executable does the E2E command invoke?","seeds":["package.json"],"depends_on":[]}]}
@@ -77,7 +92,11 @@ Preserve the initial snapshot identity in `plan.json`. Keep `output_language` se
 
 ## Dispatch
 
-When a question needs specific relationships, add an optional `required_relations` list to its plan entry. Describe what must be traced, including direction or conditions that matter. Leave the answer open. The worker's read-only preflight shows proposed claim mappings and any unmapped requirements. During review, reopen each witness and check the correspondence, including any stated gaps. Changing a requirement changes the question fingerprint.
+Standalone questions can use a `required_relations` list of strings to
+describe what must be traced. For combined questions, preflight checks
+typed requirements against exact claims or reported gaps. During review
+reopen each witness and check the correspondence. Changing a requirement
+changes the question fingerprint.
 
 ```text
 python "<mapper>" . worker-prompt RUN launch
@@ -88,16 +107,17 @@ Pass the returned `prompt` string verbatim to a worker with access to those path
 
 ## Review and publish
 
+For a combined run, substitute the returned absolute run path for `RUN`. Use
+[source verification](stages/discover.md#verify-decisive-findings) before
+accepting the findings. Review and accept a shard for every question, then
+follow [candidate preparation and verification](stages/publish.md#prepare-the-candidate).
+
 For operational findings, reopen the producer and consumer under each material entry point. Check whether a deployment claim has evidence beyond a runnable command. Review the entire plan and shard for credential values before acceptance: the database embeds the accepted records. After publication inspect the embedded records and generated files as well as the reader-facing discoveries. Source readers can return raw lines; use credential names and locators in review messages.
 
 ```text
 python "<mapper>" . check-shard RUN launch
 python "<mapper>" . accept RUN launch FINGERPRINT --reviewed-english
 python "<mapper>" . check-plan RUN
-python "<mapper>" . publish RUN --reviewed-english-plan PLAN_FINGERPRINT
-python "<mapper>" . verify
-python "<mapper>" . coverage --family investigation
-python "<mapper>" . trace "command:npm:e2e" --type invokes --direction out
 ```
 
 `check-shard` checks the envelope, pointers and source ranges. The supervisor checks the assigned question and shard for English before using `--reviewed-english`. Inspect nested keys and values, relationship conditions, terms and gap messages. Return mixed-language authored material to the worker with an English repair. When translating an authored key or ID, update every JSON Pointer and cross-shard link that refers to it. Preserve exact source identifiers and their original locators. Reopen each decisive range. Ask what would change the answer if a value were absent, an override applied or a different consumer ran. For a field transformation, follow origin, conversion and destination. For a cross-service link, check producer, registration, consumer and transport namespace. Two documents repeating one source count as one basis.
@@ -110,7 +130,26 @@ Use claims for evidenced links between findings, including across shards. `check
 
 Use `conflicts-with` to connect two supported, attributed discoveries whose conclusions disagree in a comparable scope. Cite both accounts and the conditions of the disagreement. From `node` or `coverage`, follow `reviewed_discrepancies` to either account and open it to inspect its original wording, conditions and supporting ranges.
 
-`check-plan` returns the full plan and its fingerprint. Before publication, the supervisor reads every question and authored ID, including those without a shard. Translate any remaining authored text into English and preserve exact source names. After any edit, check the plan again. Pass the reviewed fingerprint to `publish`, which compiles accepted shards and records open questions in `.project-mapper/graph.sqlite`. A complete graph for the same snapshot survives a partial retry, including when the plan changes. `verify` replays the recorded evidence. `coverage --area QUESTION_ID` reports the outcome and discrepancies. “Complete” applies to planned questions. For a changed snapshot, rebuild and review affected findings against the new sources. Use separate checkouts to retain and compare published revisions. To upgrade an older map, review its findings and rebuild from the pinned sources. An English export must include English headings, field names and descriptions throughout, including embedded plans and accepted shards. Verify the rebuilt database and re-open the export before delivery.
+`check-plan` returns the full plan and its fingerprint. The supervisor
+reviews every question and authored ID, then passes the fingerprint to
+`publish`. After any edit, check the plan again. For a changed snapshot,
+review affected findings against the new sources.
+
+For a standalone investigation, use these commands after review. Publication
+compiles accepted shards and records open questions in the active graph. A
+complete graph for the same snapshot survives a partial retry, including
+when the plan changes. `verify` replays the recorded evidence.
+`coverage --area QUESTION_ID` reports the outcome and discrepancies.
+“Complete” applies to planned questions. Use separate checkouts to retain and
+compare published revisions. To upgrade an older map, review its findings and
+rebuild from the pinned sources. Verify the rebuilt database and reopen any
+English export before delivery.
+
+```text
+python "<mapper>" . publish RUN --reviewed-english-plan PLAN_FINGERPRINT
+python "<mapper>" . verify
+python "<mapper>" . coverage --family investigation
+```
 
 ## Query a published map
 

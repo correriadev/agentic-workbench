@@ -8,6 +8,7 @@ from collections import defaultdict, deque
 from pathlib import PurePosixPath
 
 import graph_store
+from inventory_repo import classify
 from python_profile import source_text
 from scan_files import MappingError, digest
 
@@ -20,6 +21,25 @@ FLOW_REFERENCES = {'imports', 'calls', 'registers', 'configures-entry', 'runs-sc
                    'declares-service', 'declares-registration', 'depends-on', 'references-project',
                    'belongs-to-project', 'uses-binding', 'uses-config'}
 FLOW_ENTRIES = {'configures-entry', 'runs-script'}
+
+
+PERIMETER = {'infrastructure', 'configuration', 'boundaries', 'integrations', 'data', 'packages', 'ui'}
+QUESTIONS = (
+    'Which input and output contracts, dependencies and activation conditions does each seed expose '
+    'or consume? Reconcile declarations with actual registrations and effects.',
+    'Which entries and exits does each control govern, in what order, with which exceptions and effects?',
+    'What role does each seed play? Recover overlooked boundaries, business rules, decisions and test evidence.',
+)
+
+
+def research_order(path, boundary_paths):
+    # Hints schedule reading only. Opaque paths still receive full assignments.
+    layers, _ = classify(path)
+    if path in boundary_paths or PERIMETER.intersection(layers):
+        return 0
+    if 'cross-cutting' in layers:
+        return 1
+    return 2
 
 
 def area_for(path):
@@ -98,8 +118,8 @@ def flow_questions(connection, paths_by_node):
             continue
         covered.update(keys)
         yield dict(id='unit-flow-' + digest(anchor)[:24],
-                   question=f'From {anchor}, which source-supported steps lead to the first material effect '
-                            'or unresolved boundary, and under what conditions?',
+                   question=f'From {anchor}, how do controls and business decisions change the outcome? '
+                            'Trace immediate and deferred effects, exceptions and unresolved handoffs.',
                    seeds=sorted(paths), depends_on=[], node_ids=sorted(keys),
                    scope=dict(kind='flow', anchor=anchor)), truncated
 
@@ -155,6 +175,13 @@ def plan_from_graph(connection, manifest, reader=None):
     paths_by_node = {key: {path for path in paths if printable(path) and path not in unreadable}
                      for key, paths in raw_paths_by_node.items()}
 
+    boundary_paths = {path for key, node in nodes.items() if node['external']
+                      for path in paths_by_node.get(key, ())}
+    for key, in connection.execute(
+            "SELECT DISTINCT node FROM memberships WHERE dimension IN "
+            "('entrypoint','declared-entry-point','configuration','infrastructure','dependency')"):
+        boundary_paths.update(paths_by_node.get(key, ()))
+    buckets = {path: (research_order(path, boundary_paths), area_for(path)) for path in eligible}
     areas = defaultdict(lambda: defaultdict(set))
     unassigned = []
     for key, node in nodes.items():
@@ -181,15 +208,15 @@ def plan_from_graph(connection, manifest, reader=None):
             unassigned.append(dict(node=key, kind=node['kind'], status=status, reason=reason))
         else:
             for path in sorted(paths_by_node[key]):
-                areas[area_for(path)][path].add(key)
+                areas[buckets[path]][path].add(key)
 
     questions, units = [], []
     assignments = defaultdict(set)
-    for area in sorted(areas):
+    for (order, area), files in sorted(areas.items()):
         # Split a large file's anchors rather than exceeding the unit budget.
         fragments = []
-        for path in sorted(areas[area]):
-            keys = sorted(areas[area][path])
+        for path in sorted(files):
+            keys = sorted(files[path])
             file_key = 'file:' + path
             if len(keys) > MAX_NODES_PER_UNIT and file_key in keys:
                 # Every fragment retains its file anchor, so a worker can use
@@ -216,8 +243,7 @@ def plan_from_graph(connection, manifest, reader=None):
         for paths, keys in batches:
             task_id = 'unit-' + digest([area, paths, keys])[:24]
             task = dict(id=task_id,
-                        question='What does each seed file declare or implement, and what direct boundary, if any, '
-                                 'does it expose in source?',
+                        question=QUESTIONS[order],
                         seeds=paths, depends_on=[], node_ids=keys, scope=dict(kind='file'))
             questions.append(task)
             units.append(dict(id=task_id, area=area, area_basis='directory scheduling bucket',
@@ -258,7 +284,7 @@ def plan_from_graph(connection, manifest, reader=None):
     plan = dict(snapshot=manifest['snapshot']['identity'], output_language='en', questions=questions)
     assigned_paths = {path for task in questions for path in task['seeds']}
     report = dict(snapshot=manifest['snapshot']['identity'],
-                  strategy='Bounded file assignments and flow leads from entrypoints and source references.',
+                  strategy='Boundary and control leads first, then remaining files and cross-unit flows.',
                   units=units, unassigned=unassigned,
                   unmapped_paths=sorted(eligible - assigned_paths),
                   unreadable_paths=[dict(path=path, status='boundary', reason=reason)
@@ -269,7 +295,7 @@ def plan_from_graph(connection, manifest, reader=None):
                                         if not entry['eligible']],
                   counts=dict(nodes=len(nodes), assigned=len(assignments),
                               assigned_multiple=sum(len(value) > 1 for value in assignments.values()),
-                              unassigned=len(unassigned), areas=len(areas), units=len(units)),
+                              unassigned=len(unassigned), areas=len({area for _, area in areas}), units=len(units)),
                   limits=dict(files_per_unit=MAX_FILES_PER_UNIT, nodes_per_unit=MAX_NODES_PER_UNIT,
                               frontier_preview=FRONTIER_PREVIEW, flow_depth=FLOW_DEPTH))
     return plan, report

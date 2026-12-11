@@ -2,7 +2,6 @@
 import hashlib
 import copy
 import json
-import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -222,7 +221,7 @@ class ScopeHandoff(unittest.TestCase):
         self.assertIn('New Scope', self.call(QUALITY, 'qa-check', '--expect', self.executor('inspect')['qa_digest'],
                                             payload=assessment, ok=False))
 
-    def test_sqlite_scope_through_red_green_evidence_and_100x_report(self):
+    def test_sqlite_scope_through_red_green_evidence_and_portable_qa(self):
         # This is a deterministic fixture, not a live reviewer or provider.
         check = dict(id='check', command='python -c "print(1)"', files=['tests/test_existing.py'], qa_ids=['QA-1'])
         next(n for n in self.plan['nodes'] if n['id'] == 'T1')['details'] = dict(qa_ids=['QA-1'], evidence_checks=[check])
@@ -261,19 +260,6 @@ class ScopeHandoff(unittest.TestCase):
         green = run_test()
         self.assertEqual(green.returncode, 0, green.stderr)
         self.assertEqual(hashlib.sha256(unit.read_bytes()).hexdigest(), frozen)
-        home = tempfile.TemporaryDirectory()
-        self.addCleanup(home.cleanup)
-        env = {**os.environ, 'X100_HOME': home.name, 'HOME': home.name, 'USERPROFILE': home.name}
-        repo = Path(__file__).resolve().parents[3]
-        choices = [repo / 'bin/100x.mjs', repo / 'components/100x/bin/100x.mjs']
-        cli = next((path for path in choices if path.is_file()), None)
-        if cli is None:
-            self.skipTest('The optional 100x integration is not installed')
-        def x100(*args, ok=True):
-            result = subprocess.run(['node', str(cli), *args], cwd=self.root, env=env, capture_output=True, text=True)
-            self.assertEqual(result.returncode == 0, ok, result.stderr or result.stdout)
-            return result
-        x100('init', '--no-git')
         candidate = self.call(QUALITY, 'candidate', '--project-root', str(self.root))['candidate']
         definition = dict(cwd=str(self.root), check=check)
         definition_digest = hashlib.sha256(json.dumps(definition, sort_keys=True, ensure_ascii=True, separators=(',', ':')).encode()).hexdigest()
@@ -282,33 +268,31 @@ class ScopeHandoff(unittest.TestCase):
                                      candidate=candidate, environment='local-fixture'))
         update()
         observed = subprocess.run([sys.executable, '-c', 'print(1)'], cwd=self.root, capture_output=True, text=True, check=True)
-        artifact = self.root / '.100x/evidence/output.txt'
+        artifact = self.root / '.workbench/evidence/output.txt'
         artifact.parent.mkdir(parents=True, exist_ok=True)
         artifact.write_text(observed.stdout, encoding='utf-8')
         plan['evidence'].append(dict(event='result', id='result', attempt_id='start', status='observed',
-                                     candidate_after=candidate, environment_after='local-fixture', artifact_ref='.100x/evidence/output.txt',
+                                     candidate_after=candidate, environment_after='local-fixture', artifact_ref='.workbench/evidence/output.txt',
                                      observed_values={'result': observed.stdout.strip()}, exit_code=observed.returncode,
                                      assertions=['One result.'], test_refs=['tests/test_new.py']))
         update()
         plan['tasks'][0].update(status='completed', phase='completed')
         update()
+        review = dict(candidate=candidate, scope_revision=scope, qa_revision=plan['qa_revision'], surfaces=[],
+                      example_checks=dict(applicable=False, reason='Fixture has no distributed documentation.'))
         assessment = dict(id='gate', candidate=candidate, scope_revision=scope, qa_revision=plan['qa_revision'], status='PASS',
+                          documentation_review=review,
                           findings=[dict(id='QA-1', status='PASS', rationale='Result observed.', evidence_ids=['result'])])
         self.call(QUALITY, 'qa-check', '--expect', self.executor('inspect')['qa_digest'], payload=assessment)
-        for key, value in [('mode', 'engineering'), ('title', 'Example'), ('pitch', 'Return the result.'), ('verdict', 'ship'),
-                           ('verdictWhy', 'The fixture check passed.'), ('review', json.dumps(dict(status='unreviewed', note='Deterministic fixture without a live reviewer.'))),
-                           ('engineering', json.dumps(dict(type='planned', changeId='example', visual=False, visualReason='No interface.', environments={'T1/check': 'local-fixture'})))]:
-            x100('run', 'set', key, value)
-        x100('finish')
-        report = (self.root / '.100x/REPORT.md').read_text(encoding='utf-8')
-        self.assertIn('Acceptance at finish: PASS', report)
-        self.assertIn('.100x/evidence/output.txt', report)
+        summary = self.call(QUALITY, 'summary', '--project-root', str(self.root), '--environment-json',
+                            json.dumps({'T1/check': 'local-fixture'}))
+        self.assertEqual(summary['status'], 'PASS', summary)
         delivery = tempfile.TemporaryDirectory()
         self.addCleanup(delivery.cleanup)
         bundle = Path(delivery.name) / 'evidence.zip'
         self.call(QUALITY, 'export-evidence', '--project-root', str(self.root), '--bundle', str(bundle))
         relocated = Path(delivery.name) / 'project'
-        shutil.copytree(self.root, relocated, ignore=shutil.ignore_patterns('.100x', '__pycache__'))
+        shutil.copytree(self.root, relocated, ignore=shutil.ignore_patterns('.workbench', '__pycache__'))
         (self.root / 'app.py').write_text('result = 99\n', encoding='utf-8')
         copied_folder = relocated / 'docs/specs/example'
         def copied(cli, operation, *args):
@@ -338,8 +322,9 @@ class ScopeHandoff(unittest.TestCase):
             offline.rename(self.root)
         self.bp('apply', '--expect', '1', payload=dict(request_id='revision', reason='New decision',
                 nodes=[node('D1', 'decision', 'New decision.', 'confirmed', 'human')]))
-        stale = x100('finish', '--check', ok=False)
-        self.assertIn('New Scope', stale.stdout)
+        assessment['id'] = 'stale'
+        self.assertIn('New Scope', self.call(QUALITY, 'qa-check', '--expect', self.executor('inspect')['qa_digest'],
+                                            payload=assessment, ok=False))
 
 
 if __name__ == '__main__':

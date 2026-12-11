@@ -52,6 +52,37 @@ class SemanticPlanner(unittest.TestCase):
                     self.assertTrue(all(p in {e['path'] for e in manifest['entries'] if e['eligible']}
                                         for p in task['seeds']))
 
+    def test_boundary_and_control_leads_precede_internals_without_losing_unclassified_files(self):
+        with test_directory() as repo:
+            files = {
+                'aaa/rules.py': 'def reserve(): pass',
+                'aaa/unknown.xyz': 'manual input',
+                'aaa/release.yml': 'entry: run',
+                'aaa/authentication.py': 'def check(): pass',
+                'zzz/contracts/reserve.proto': 'message Reserve {}',
+                'zzz/Makefile': 'package: build',
+                'zzz/opaque.js': 'import bus from "transport";',
+                'zzz/requirements-prod.txt': 'client==1',
+                'zzz/migrations/init.sql': 'create table seats (id int)',
+                'zzz/consumers/handler.py': 'def receive(): pass',
+            }
+            revision = fixture(repo, files)
+            invoke(repo, 'map', '--commit', revision)
+            with graph_store.database(repo / '.project-mapper/graph.sqlite') as db:
+                plan, report = self.planner()(db, inventory(repo, revision))
+            questions = plan['questions']
+            self.assertEqual([q['id'] for q in questions], [u['id'] for u in report['units']])
+            positions = {path: index for index, q in enumerate(questions) if q['scope']['kind'] == 'file'
+                         for path in q['seeds']}
+            self.assertEqual(set(positions), set(files))
+            self.assertEqual(report['counts']['areas'], len({u['area'] for u in report['units']}))
+            controls = positions['aaa/authentication.py']
+            for path in files:
+                if path.startswith('zzz/') or path.endswith('release.yml'):
+                    self.assertLess(positions[path], controls, path)
+            self.assertLess(controls, positions['aaa/rules.py'])
+            self.assertLess(controls, positions['aaa/unknown.xyz'])
+
     def test_node_without_source_is_unassigned_and_snapshot_mismatch_rejected(self):
         with test_directory() as repo:
             revision = fixture(repo, {'package.json': '{"name":"demo"}\n'})

@@ -66,9 +66,9 @@ class MultidimensionalCLI(unittest.TestCase):
     def test_map_and_enrichment_replay_the_same_snapshot(self):
         with test_directory() as repo:
             revision = fixture(repo, {
-                'package.json': '{"bin":{"rea":"scripts/rea.mjs"}}\n',
-                'scripts/rea.mjs': 'import "../src/main.js";\n',
-                'src/main.ts': 'export const name = "rea";\n',
+                'package.json': '{"bin":{"demo":"scripts/demo.mjs"}}\n',
+                'scripts/demo.mjs': 'import "../src/main.js";\n',
+                'src/main.ts': 'export const name = "demo";\n',
             })
             mapped = invoke(repo, 'map', '--commit', revision)
             self.assertGreater(mapped['nodes'], 0)
@@ -80,10 +80,10 @@ class MultidimensionalCLI(unittest.TestCase):
             self.assertNotIn('coverage', summary)
             dimensions = invoke(repo, 'dimensions', '--summary')['dimensions']
             self.assertTrue(any(row['dimension'] == 'entrypoint' for row in dimensions))
-            trace = invoke(repo, 'trace', 'file:scripts/rea.mjs')
+            trace = invoke(repo, 'trace', 'file:scripts/demo.mjs')
             self.assertTrue(trace['analysis_incomplete'])
             self.assertTrue(any(row['family'] == 'multidimensional-static' for row in trace['coverage_frontier']))
-            compact = invoke(repo, 'trace', 'file:scripts/rea.mjs', '--summary')
+            compact = invoke(repo, 'trace', 'file:scripts/demo.mjs', '--summary')
             self.assertEqual(Counter({(row['family'], row['status']): row['count']
                                       for row in compact.pop('coverage_frontier_summary')}),
                              Counter((row['family'], row['status']) for row in trace.pop('coverage_frontier')))
@@ -95,7 +95,7 @@ class MultidimensionalCLI(unittest.TestCase):
             anchor = dict(path='package.json', content_id=page['content_id'], start=1, end=1)
             shard = dict(snapshot=run['snapshot']['identity'], question='start', status='answered', gap='',
                          claims=[dict(source='file:package.json', relation='describes',
-                                      target='command:rea', condition='', evidence=[anchor])])
+                                      target='command:demo', condition='', evidence=[anchor])])
             save(Path(run['shards']) / 'start.json', shard)
             accept(repo, run, 'start')
             publish_investigation(repo, run)
@@ -174,11 +174,11 @@ class MultidimensionalCLI(unittest.TestCase):
     def test_investigation_reconciles_configuration_and_npm_script_ids(self):
         with test_directory() as repo:
             revision = fixture(repo, {
-                'src/main.ts': 'const limit = process.env.REA_ASAR_MAX_LISTING_BYTES;\n',
+                'src/main.ts': 'const limit = process.env.APP_MAX_LISTING_BYTES;\n',
                 'package.json': '{"scripts":{"build":"node build.js"}}\n',
             })
             invoke(repo, 'map', '--commit', revision)
-            config = 'config:REA_ASAR_MAX_LISTING_BYTES'
+            config = 'config:APP_MAX_LISTING_BYTES'
             script = 'npm-script:package.json:build'
             self.assertEqual(invoke(repo, 'node', config)['nodes'][0]['kind'], 'configuration')
             self.assertEqual(invoke(repo, 'node', script)['nodes'][0]['kind'], 'command')
@@ -195,7 +195,7 @@ class MultidimensionalCLI(unittest.TestCase):
             accept(repo, run, 'config')
             publish_investigation(repo, run)
             node = invoke(repo, 'node', config)['nodes'][0]
-            self.assertEqual((node['kind'], node['name']), ('configuration', 'REA_ASAR_MAX_LISTING_BYTES'))
+            self.assertEqual((node['kind'], node['name']), ('configuration', 'APP_MAX_LISTING_BYTES'))
             self.assertEqual({item['authority'] for item in node['evidence']}, {'candidate', 'source'})
             self.assertEqual(invoke(repo, 'node', script)['nodes'][0]['kind'], 'command')
             self.assertEqual(invoke(repo, 'verify')['integrity'], 'ok')

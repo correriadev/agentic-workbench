@@ -95,7 +95,15 @@ def path_parts(path):
 
 
 def excluded(path):
-    return path.split('/', 1)[0].casefold() in {'.project-mapper', '.git'}
+    return path.split('/', 1)[0].casefold() in {'.project-mapper', '.project-agent', '.git'}
+
+
+DEPENDENCY_DIRECTORIES = {'node_modules', 'vendor', 'third_party', 'third-party', '.venv'}
+
+
+def dependency_source(path):
+    return any(part.casefold() in DEPENDENCY_DIRECTORIES
+               for part in PurePosixPath(path).parts[:-1])
 
 
 def work_path(root, path):
@@ -161,17 +169,24 @@ def commit_entries(root, revision):
         status = 'pending' if kind == 'file' else 'unsupported'
         reason = '' if kind == 'file' else f'{kind} boundary'
         if excluded(path):
-            status, reason = 'excluded', 'mapper and Git metadata are outside input scope'
+            if path.split('/', 1)[0].casefold() == '.project-agent':
+                status, reason = 'blocked', 'tracked local state conflicts with the state boundary'
+            else:
+                status, reason = 'excluded', 'mapper and Git metadata are outside input scope'
         entries.append(row(path, kind, f'git:{oid}', status, reason, tracked=True))
     return entries
 
 
-def work_entry(root, path, modes):
+def work_entry(root, path, modes, *, skip_dependencies=False):
     tracked = bool(modes)
     if excluded(path):
+        if tracked and path.split('/', 1)[0].casefold() == '.project-agent':
+            return row(path, 'file', status='blocked', reason='tracked local state conflicts with the state boundary', tracked=True)
         return row(path, 'file', status='excluded', reason='mapper metadata', tracked=tracked)
     if '160000' in modes:
         return row(path, 'submodule', status='unsupported', reason='submodule boundary', tracked=True)
+    if skip_dependencies and dependency_source(path):
+        return row(path, 'file', status='excluded', reason='dependency tree content is out of scope', tracked=tracked)
     if '120000' in modes and os.name == 'nt':
         try:
             _, info = work_path(root, path)
@@ -203,7 +218,7 @@ def work_entry(root, path, modes):
     return row(path, 'file', 'sha256:' + hashlib.sha256(data).hexdigest(), tracked=tracked)
 
 
-def worktree_entries(root):
+def worktree_entries(root, *, skip_dependencies=False):
     tracked = {}
     for item in rows_z(git(root, 'ls-files', '-z', '--stage')):
         head, name = item.split(b'\t', 1)
@@ -212,7 +227,7 @@ def worktree_entries(root):
                            '--exclude=/.project-mapper/', '--', '.', ':(exclude).project-mapper'))
     ignored = rows_z(git(root, 'ls-files', '-z', '--others', '--ignored', '--exclude-standard',
                          '--directory', '--no-empty-directory', '--', '.', ':(exclude).project-mapper'))
-    entries = [work_entry(root, git_path(raw), tracked.get(raw, set()))
+    entries = [work_entry(root, git_path(raw), tracked.get(raw, set()), skip_dependencies=skip_dependencies)
                for raw in sorted(set(tracked) | set(untracked))]
     head = git(root, 'rev-parse', '--verify', '--quiet', 'HEAD', allow_missing=True).decode().strip()
     if head:
@@ -240,7 +255,7 @@ def worktree_entries(root):
     return entries
 
 
-def inventory(root, commit=None):
+def inventory(root, commit=None, *, skip_dependencies=False):
     revision = None
     if commit is not None:
         revision = git(root, 'rev-parse', '--verify', '--end-of-options', commit + '^{commit}').decode().strip()
@@ -252,8 +267,10 @@ def inventory(root, commit=None):
                   'Untracked entries use Git --exclude-standard.',
                   'Precedence: nested .gitignore (deeper overrides parent), $GIT_DIR/info/exclude, '
                   'core.excludesFile (default $XDG_CONFIG_HOME/git/ignore or ~/.config/git/ignore).']
-        entries = worktree_entries(root)
-    policy.append('Root .project-mapper/ and .git are excluded from analysis.')
+        entries = worktree_entries(root, skip_dependencies=skip_dependencies)
+        if skip_dependencies:
+            policy.append('Third-party dependency paths are listed without reading their working-tree contents.')
+    policy.append('Root .project-mapper/, .project-agent/ and .git are excluded; tracked local state is reported as blocked.')
     entries.sort(key=lambda item: (item['path'], item.get('raw_path', '')))
     # Reject an ambiguous display identity instead of merging a path with an encoded spelling.
     if len({item['path'] for item in entries}) != len(entries):
@@ -261,6 +278,38 @@ def inventory(root, commit=None):
     snapshot = dict(mode='commit' if revision else 'worktree', revision=revision)
     snapshot['identity'] = digest([snapshot, policy, entries])
     return dict(snapshot=snapshot, ignore_policy=policy, entries=entries)
+
+
+def documentation_output(path):
+    return path in {
+        'README.md', 'AGENTS.md', 'CLAUDE.md', 'docs/README.md', 'docs/.digest.md',
+        'docs/.graph.json', 'docs/COVERAGE.md',
+    } or (path.startswith(('docs/adr/', 'docs/feature/')) and path.endswith('.md'))
+
+
+def source_inventory(manifest):
+    """Keep worktree publication outputs out of the source graph identity."""
+    worktree = manifest['snapshot']['mode'] == 'worktree'
+    entries = []
+    for item in manifest['entries']:
+        if worktree and documentation_output(item['path']):
+            continue
+        if item['eligible'] and dependency_source(item['path']):
+            item = dict(item, eligible=False, status='excluded', reason='dependency tree content is out of scope')
+        entries.append(item)
+    policy = manifest['ignore_policy'] + ['Third-party dependency source is outside the combined graph scope.']
+    if worktree:
+        policy.append('Managed documentation outputs are tracked in the documentation inventory.')
+    snapshot = {key: value for key, value in manifest['snapshot'].items() if key != 'identity'}
+    snapshot['scope'] = 'source'
+    snapshot['identity'] = digest([snapshot, policy, entries])
+    return dict(snapshot=snapshot, ignore_policy=policy, entries=entries)
+
+
+def inventory_for_snapshot(root, snapshot):
+    combined = snapshot.get('scope') == 'source'
+    manifest = inventory(root, snapshot['revision'], skip_dependencies=combined)
+    return source_inventory(manifest) if combined else manifest
 
 
 class SnapshotReader:
@@ -300,7 +349,7 @@ class SnapshotReader:
 
 @contextmanager
 def snapshot_reader(root, manifest):
-    if manifest['snapshot']['mode'] == 'worktree':
+    if manifest['snapshot']['mode'] != 'commit':
         yield SnapshotReader(root, manifest)
     else:
         with subprocess.Popen(**git_command(root, 'cat-file', '--batch'), stdin=subprocess.PIPE,
