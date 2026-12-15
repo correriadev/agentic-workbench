@@ -7,18 +7,11 @@ description: Create, audit, or optimize self-contained AI agent skills (SKILL.md
 
 ## Project context
 
-When this skill needs context for an existing project, first check for its
-`.project-mapper/graph.sqlite`. With a compatible installed
-`project_mapper.py`, query from the project root using
-`python "<mapper>" . --offline` followed by `coverage --summary`,
-`search "<term>"`, `node <key>`, `open <id>`, or
-`trace <key> --direction both --depth 2` as needed. Check graph identity,
-snapshot, coverage and gaps; reopen decisive current sources. A map is a lead,
-not proof of runtime behavior or permission to write. If the map or compatible
-CLI is absent, unreadable or incomplete, consult `docs/README.md` and its
-index, then relevant source and tests; if unavailable, use the root README,
-manifests and source. Report material gaps. Do not create or update the map
-unless requested; preserve this skill's scope and any supplied exact paths.
+For project context, follow exact paths first. Use `docs/.digest.md` and
+`docs/.graph.json` to locate the relevant Markdown sections. If unavailable
+or incomplete, use `docs/README.md`, the root README and manifests. Verify
+decisive claims in current sources and tests. Report material gaps. Keep
+the map read-only unless the user requests an update.
 
 Create and refine provider-agnostic, self-contained skills (`skills/<skill-name>/SKILL.md`) that give coding agents non-obvious operational guidance with minimal token footprint and maximum KV-cache reuse.
 
@@ -88,8 +81,8 @@ After creating or updating a skill in `skills/<skill-name>/`:
 2. **Audit Token Footprint:** Verify zero duplicate policy tokens, zero repeated section procedures, and strict `Static -> Semi-Static -> Dynamic Suffix` ordering in any subagent dispatch instructions.
 3. **Update Architecture Docs (if adding/removing a skill):** Register new skills in `docs/adr/ARCHITECTURE.md` and regenerate the documentation graph:
    ```powershell
-   python skills/project-mapper/scripts/generate_docs_graph.py docs
-   python skills/project-mapper/scripts/validate_ontology.py docs
+   python scripts/generate_docs_graph.py docs
+   python scripts/validate_ontology.py docs
    ```
 4. **Synchronize to Agent Environments:** Propagate canonical skills to Antigravity, Codex, OpenCode, and Claude:
    ```powershell

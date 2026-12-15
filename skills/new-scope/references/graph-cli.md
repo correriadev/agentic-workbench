@@ -59,7 +59,7 @@ python "<contract>" docs/specs/<change-id> source-ref SRC1 --path "<source path>
 ```
 
 Copy the inclusive line numbers from the locator and choose an exact symbol when
-known. The optional content ID accepts Project Mapper's raw SHA-256 or Git blob
+known. The optional content ID accepts a raw SHA-256 or Git blob
 hash, computed locally from the same bytes as the raw SHA-256. Use `--excerpt`
 with a focused range to see those verified bytes as text. Omit it when the
 reference alone suffices. Submit the row through `apply` and add the corresponding

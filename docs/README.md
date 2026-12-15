@@ -1,6 +1,6 @@
 # Project Documentation
 
-Index of project technical documentation for **Agentic Workbench**. Consult a published project map when available; use this index for the relevant architecture, conventions and testing context.
+Index of project technical documentation for **Agentic Workbench**. Start with the digest and follow the documentation graph to the relevant behavior and evidence. The [current Project Mapper](../skills/project-mapper/SKILL.md) uses Markdown, a digest and a document graph. The three research guides below describe the earlier design.
 
 ## Documentation Index
 
@@ -13,7 +13,7 @@ Index of project technical documentation for **Agentic Workbench**. Consult a pu
 | [**WORKBENCH.md**](./adr/guides/WORKBENCH.md) | Workbench run lifecycle, recovery, and pilot procedures. | Optional |
 | [**PROJECT-MAPPER-RESEARCH.md**](./adr/guides/PROJECT-MAPPER-RESEARCH.md) | Reverse-engineering research and falsification plan for the proposed standalone Project Mapper skill. | Optional |
 | [**PROJECT-MAPPER-METHOD.md**](./adr/guides/PROJECT-MAPPER-METHOD.md) | Comparative research and architecture recovery method. | Optional |
-| [**PROJECT-MAPPER-VALIDATION.md**](./adr/guides/PROJECT-MAPPER-VALIDATION.md) | Local graph contract, refresh and experimental acceptance criteria. | Optional |
+| [**PROJECT-MAPPER-VALIDATION.md**](./adr/guides/PROJECT-MAPPER-VALIDATION.md) | Historical proposal for a local graph prototype. | Optional |
 
 ## Recommended Reading Order
 

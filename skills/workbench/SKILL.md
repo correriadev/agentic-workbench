@@ -25,9 +25,9 @@ declares a ConfigMap check. Declare App Settings separately.
 Choose one action at a time from the request, observations, obligations, and
 permitted effects. A focused tool, direct work, a skill, or delegation can be
 appropriate. `eligible_actions` and existing guidance are options, not a required
-sequence. Investigations may close with supported findings. Use Project Mapper
-offline when its published snapshot answers a relevant question; otherwise
-inspect the current sources and project documentation. Suggestions are not
+sequence. Investigations may close with supported findings. Use the Project Mapper
+digest and documentation graph to find relevant explanations. Check current
+sources and tests. Suggestions are not
 evidence that a command ran or succeeded.
 
 ## Run transitions

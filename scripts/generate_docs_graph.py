@@ -12,13 +12,24 @@ import os
 import re
 import sys
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 
 if __name__ == "__main__":
     sys.dont_write_bytecode = True
 
 from document_graph import graph_block, unique_object
-from inventory_repo import Snapshot, write_atomic
-from scan_files import MappingError
+
+
+def write_atomic(path, content):
+    stream = NamedTemporaryFile(dir=path.parent, delete=False)
+    temp = Path(stream.name)
+    try:
+        with stream:
+            stream.write(content)
+        os.replace(temp, path)
+    finally:
+        temp.unlink(missing_ok=True)
+
 
 ROUTING_FIELDS = (
     "entrypoints",
@@ -349,20 +360,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("docs", type=Path, nargs="?", default=Path("docs"))
     parser.add_argument("--check", action="store_true", help="Compare the saved graph without writing")
-    parser.add_argument("--run-dir", type=Path, help="Bind source routes to an inventory")
     args = parser.parse_args()
     try:
         if not args.docs.is_dir():
             raise ValueError(f"Directory not found: {args.docs}")
-        snapshot = Snapshot.open(args.run_dir.resolve()) if args.run_dir else None
-        if snapshot and snapshot.root != args.docs.resolve().parent:
-            raise ValueError("Inventory belongs to a different repository")
         output = args.docs / ".graph.json"
         before = output.read_bytes() if output.exists() else None
-        graph = published_graph(args.docs, source_exists=snapshot.has_path if snapshot else None)
+        graph = published_graph(args.docs)
         encoded = graph_bytes(graph)
-        if snapshot:
-            snapshot.check_fresh(args.run_dir.resolve())
         if args.check:
             if before != encoded:
                 raise ValueError("Saved document graph is out of date")
@@ -373,7 +378,7 @@ def main():
         if before != encoded:
             write_atomic(output, encoded)
         print(f"Graph generated at {output} ({len(graph['nodes'])} nodes, {len(graph['edges'])} edges)")
-    except (OSError, ValueError, KeyError, MappingError) as error:
+    except (OSError, ValueError, KeyError) as error:
         parser.exit(1, f"Graph generation failed: {error}\n")
 
 if __name__ == "__main__":

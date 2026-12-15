@@ -12,7 +12,7 @@ import unittest
 PLANNER = Path(__file__).resolve().parents[1] / 'contract.py'
 EXECUTOR = Path(__file__).resolve().parents[2] / 'execute-scope/contract.py'
 QUALITY = Path(__file__).resolve().parents[2] / 'qa-scope/contract.py'
-MAPPER = Path(__file__).resolve().parents[2] / 'project-mapper/scripts/project_mapper.py'
+
 
 
 def node(key, kind, content, state='planned', origin='inference', **details):
@@ -125,39 +125,32 @@ class ScopeHandoff(unittest.TestCase):
                                             payload='different scope', ok=False))
 
     def test_real_project_map_reference_survives_handoff(self):
-        def git(*args):
-            subprocess.run(['git', '-C', str(self.root), *args], capture_output=True, text=True, check=True)
-
-        git('init', '-q')
-        git('add', 'tests/test_existing.py')
-        git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.test',
-            '-c', 'commit.gpgsign=false', 'commit', '-qm', 'fixture')
-        subprocess.run([sys.executable, str(MAPPER), str(self.root), 'map', '--commit', 'HEAD'],
-                       capture_output=True, text=True, check=True)
-        result = subprocess.run([sys.executable, str(MAPPER), str(self.root), '--offline',
-                                 'node', 'file:tests/test_existing.py'],
-                                capture_output=True, text=True, check=True)
-        mapped = json.loads(result.stdout)
-        locator = mapped['nodes'][0]['evidence'][0]
-        source = self.bp('source-ref', 'SRC1', '--path', locator['path'],
-                         '--lines', str(locator['span'][0]), str(locator['span'][2]),
-                         '--expect-content-id', locator['content_id'])
+        docs = self.root / 'docs'
+        (docs / 'README.md').write_text(
+            '## Existing behavior\n[Check](../tests/test_existing.py#L1)\n', encoding='utf-8')
+        graph = docs / '.graph.json'
+        section = 'README.md#existing-behavior'
+        graph.write_text(json.dumps({'nodes': [{'id': section}], 'edges': []}), encoding='utf-8')
+        node = json.loads(graph.read_text())['nodes'][0]['id']
+        path = 'tests/test_existing.py'
+        content_id = 'sha256:' + hashlib.sha256((self.root / path).read_bytes()).hexdigest()
+        source = self.bp('source-ref', 'SRC1', '--path', path, '--lines', '1', '1',
+                         '--expect-content-id', content_id)
         self.plan['sources'] = [source]
         behavior = next(n for n in self.plan['nodes'] if n['id'] == 'B1')
         behavior['details']['project_mapper'] = dict(
-            graph_sha256=mapped['graph_identity']['sha256'], snapshot=mapped['graph_identity']['snapshot'],
-            node='file:tests/test_existing.py', limitations='Static source candidate.')
+            section='docs/' + node, limitations='Static source candidate.')
         self.plan['node_sources'] = [dict(node_id='B1', source_id='SRC1')]
         exported = self.publish()
         self.executor('plan', '--expect', 'absent', payload=exported)
         observed = self.bp('get', 'B1')
-        self.assertEqual(observed['details']['project_mapper']['graph_sha256'], mapped['graph_identity']['sha256'])
-        self.assertEqual(observed['sources'][0]['path'], 'tests/test_existing.py')
-        self.assertEqual(observed['sources'][0]['version'], locator['content_id'])
+        self.assertEqual(observed['details']['project_mapper']['section'], 'docs/' + section)
+        self.assertEqual(observed['sources'][0]['path'], path)
+        self.assertEqual(observed['sources'][0]['version'], content_id)
 
-        (self.root / locator['path']).write_text('import unittest\n\n# Changed after mapping.\n', encoding='utf-8')
-        stale = self.bp('source-ref', 'SRC2', '--path', locator['path'],
-                        '--expect-content-id', locator['content_id'], ok=False)
+        (self.root / path).write_text('import unittest\n\n# Changed after mapping.\n', encoding='utf-8')
+        stale = self.bp('source-ref', 'SRC2', '--path', path,
+                        '--expect-content-id', content_id, ok=False)
         self.assertIn('Source content changed', stale)
 
     def test_explicit_qa_mapping_flows_to_gate_and_stale_plan_is_rejected(self):

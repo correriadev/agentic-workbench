@@ -46,7 +46,7 @@ def _verified(root):
         raise ValueError('Local state has not been safely prepared')
     if json.loads(marker.read_text(encoding='utf-8')) != _identity(root):
         raise ValueError('Local state belongs to a different checkout')
-    for name in ('map', 'work', 'evidence'):
+    for name in ('work', 'evidence'):
         if (local / name).is_symlink():
             raise ValueError('Local state traverses a symlink')
     return local
@@ -58,7 +58,7 @@ def paths(root, *, mode='legacy', change_id=None):
                                   or not re.fullmatch(r'[a-z0-9]+(?:-[a-z0-9]+)*', change_id)):
         raise ValueError('Change ID must be kebab-case without traversal')
     if mode == 'legacy':
-        result = {'root': root, 'map': root / '.project-mapper/graph.sqlite',
+        result = {'root': root, 'map': root / 'docs/.graph.json',
                   'work': root / 'docs/specs', 'evidence': root / '.workbench'}
         if change_id:
             result['change'] = result['work'] / change_id
@@ -66,7 +66,7 @@ def paths(root, *, mode='legacy', change_id=None):
     if mode != 'local':
         raise ValueError('Unknown state mode')
     local = _verified(root)
-    result = {'root': local, 'map': local / 'map/graph.sqlite',
+    result = {'root': local, 'map': root / 'docs/.graph.json',
               'work': local / 'work/workbench.sqlite', 'evidence': local / 'evidence'}
     if change_id:
         result['change'] = local / 'work/changes' / change_id
@@ -121,7 +121,7 @@ def prepare(root, *, authorized=False):
         with marker.open('x', encoding='utf-8') as output:
             json.dump(identity, output, sort_keys=True)
             output.write('\n')
-    for name in ('map', 'work', 'evidence'):
+    for name in ('work', 'evidence'):
         path = local / name
         if path.is_symlink() or path.exists() and not path.is_dir():
             raise ValueError('Local state directory is unsafe: ' + name)

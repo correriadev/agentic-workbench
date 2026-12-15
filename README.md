@@ -61,14 +61,12 @@ A companion test shows what happens when the agreement changes. A revised scope 
 
 ## How it works
 
-[Project Mapper V2](skills/project-mapper-v2/SKILL.md) reconstructs scenarios from external contracts and internal decisions. It links the Markdown explanations through a documentation graph and a digest. Use the [MyMeetings benchmark](benchmarks/project_mapper_v2/README.md) to compare new maps with the fourth run.
-
-**Project Mapper** traces contracts, external dependencies and shared controls to business decisions, scenarios, source files and tests. It can also publish a source graph and portable documentation from the same snapshot. Query a usable SQLite map offline or follow the digest, graph, and guides in a clone. Reopen decisive sources when answering questions about behavior. [Project Mapper](skills/project-mapper/SKILL.md) · [Documentation index](docs/README.md) · [Context lookup](skills/execute-scope/references/project-map.md)
+[Project Mapper](skills/project-mapper/SKILL.md) traces external contracts and internal decisions to scenarios, source files and tests. Use the digest and documentation graph to find relevant sections, then verify current sources. See the [documentation index](docs/README.md) and [MyMeetings benchmark](benchmarks/project_mapper_v2/README.md).
 
 ```mermaid
 flowchart TD
     Project["Open the project"] --> Map{"Usable map for this task?"}
-    Map -->|Yes| Graph["Query the project graph offline"]
+    Map -->|Yes| Graph["Follow the digest and document links"]
     Map -->|Missing or incomplete| Docs["Follow docs/README.md and its index"]
     Graph --> Source["Confirm in current code and tests"]
     Docs --> Source
@@ -94,8 +92,6 @@ In a project with a published map, maintained docs, and a planned change, the ar
 
 ```text
 your-project/
-├── .project-mapper/
-│   └── graph.sqlite          Searchable map with code references
 └── docs/
     ├── README.md             Documentation index and fallback entry point
     ├── .digest.md            Short orientation for a new session

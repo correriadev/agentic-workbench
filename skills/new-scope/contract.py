@@ -440,7 +440,7 @@ def main():
     parser.add_argument("--project-root", type=Path, help="source-ref target when it differs from the spec root")
     parser.add_argument("--symbol", help="source symbol for source-ref")
     parser.add_argument("--lines", nargs=2, type=int, metavar=("START", "END"), help="inclusive source-ref lines")
-    parser.add_argument("--expect-content-id", help="verify the source against a Project Mapper locator")
+    parser.add_argument("--expect-content-id", help="verify the source against a known content ID")
     parser.add_argument("--excerpt", action="store_true", help="include the text of the selected source-ref lines")
     parser.add_argument('--storage', choices=['legacy', 'sqlite'], default='legacy')
     args = parser.parse_args()

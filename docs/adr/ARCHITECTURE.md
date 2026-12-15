@@ -46,7 +46,7 @@ agentic-workbench/
 | Scripts (`scripts/`) | Python stdlib, OS utilities (git, rsync) | Skill-specific private modules, hardcoded agent paths |
 | Docs (`docs/`) | Plain relative links to baseline docs | Spec execution slots, external private URLs |
 
-REQUIRED: Any import violating these rules must fail CI verification via: `python skills/project-mapper/scripts/validate_ontology.py docs`
+REQUIRED: Any import violating these rules must fail CI verification via: `python scripts/validate_ontology.py docs`
 
 ## SHARED SURFACE
 
@@ -54,8 +54,8 @@ REQUIRED: Any import violating these rules must fail CI verification via: `pytho
 |---|---|---|---|
 | Skill Contract | `SKILL.md` (YAML frontmatter `name`, `description`) | `skills/<skill_name>/SKILL.md` | Mandatory entrypoint for all AI engineering skills |
 | Skill Synchronization | `sync_skills.py` (`sync_skills`, `mirror_directory`) | `scripts/sync_skills.py` | Distribute canonical skills to local agent environments |
-| Macro Graph Index | `build_docs_graph` | `skills/project-mapper/scripts/generate_docs_graph.py` | Generate compact machine-readable `.graph.json` |
-| Ontology Validation | `Validator.run` | `skills/project-mapper/scripts/validate_ontology.py` | Enforce structural compliance of repository documentation |
+| Macro Graph Index | `build_docs_graph` | `scripts/generate_docs_graph.py` | Generate compact machine-readable `.graph.json` |
+| Ontology Validation | `Validator.run` | `scripts/validate_ontology.py` | Enforce structural compliance of repository documentation |
 
 ## MODULES
 
@@ -74,8 +74,7 @@ REQUIRED: Any import violating these rules must fail CI verification via: `pytho
 | `skill-creator` | Self-contained skill creation, token economy, and prompt-cache optimization | `skills/skill-creator/` |
 | `read-ui-prototype` | Semantic interface specification extraction | `skills/read-ui-prototype/` |
 | `codebase-memory` | AST knowledge graph querying and impact analysis | `skills/codebase-memory/` |
-| `project-mapper` | Maps external contracts, controls, business decisions, scenarios and source evidence. | `skills/project-mapper/` |
-| `project-mapper-v2` | Traces business outcomes, dispatch, controls and assertions in Markdown, a section graph and a digest. | `skills/project-mapper-v2/` |
+| `project-mapper` | Traces business outcomes, dispatch, controls and assertions in Markdown, a section graph and a digest. | `skills/project-mapper/` |
 | `contextual-mentorship` | Context-aware decision reasoning and mentorship | `skills/contextual-mentorship/` |
 | `outcome-delegation` | Self-contained outcome briefs and evidence-based result review | `skills/outcome-delegation/` |
 | `decision-sparring` | Evidence-focused challenge of a concrete decision | `skills/decision-sparring/` |

@@ -55,11 +55,11 @@ class WorkbenchPaths(unittest.TestCase):
         with self.assertRaises(PermissionError):
             api.prepare(self.root, authorized=False)
         paths = api.prepare(self.root, authorized=True)
-        self.assertEqual(paths['map'], self.root / '.project-agent/map/graph.sqlite')
+        self.assertEqual(paths['map'], self.root / 'docs/.graph.json')
         self.assertEqual(paths['work'], self.root / '.project-agent/work/workbench.sqlite')
         self.assertIn('/.project-agent/', (self.root / '.gitignore').read_text(encoding='utf-8'))
         legacy = api.paths(self.root, mode='legacy')
-        self.assertEqual(legacy['map'], self.root / '.project-mapper/graph.sqlite')
+        self.assertEqual(legacy['map'], self.root / 'docs/.graph.json')
         self.assertEqual(legacy['work'], self.root / 'docs/specs')
 
     def test_copied_state_cannot_be_reused_in_another_checkout(self):

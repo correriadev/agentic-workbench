@@ -13,9 +13,11 @@ Edit the canonical skill in `skills/`. Follow the [repository conventions](AGENT
 Keep the pull request focused and include the commands and results that cover the change. Run checks relevant to your edit from the repository root.
 
 ```bash
-python3 -m unittest discover -s scripts -p 'test_sync_skills.py'
+python3 -m pip install "PyYAML>=6,<7"
+python3 -m unittest discover -s scripts
+python3 scripts/generate_docs_graph.py docs --check
 python3 -m unittest discover -s tests
-python3 skills/project-mapper/scripts/validate_ontology.py docs
+python3 scripts/validate_ontology.py docs
 ```
 
 [Testing guide](docs/adr/TESTS.md)

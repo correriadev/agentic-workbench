@@ -49,15 +49,10 @@ review only when explicitly requested and use a separate destination.
 
 ## 2. Ground the review
 
-When available, query `.project-mapper/graph.sqlite` with a compatible Project
-Mapper CLI in `--offline` mode. Check graph identity, snapshot and coverage, then
-search changed paths, symbols or behaviors and trace relevant callers, tests,
-dependencies and effects. Use the supplied revision when supported; a map of a
-different snapshot is only a lead. Reopen decisive candidate and baseline source
-and compare mapped locators' content IDs with current bytes. Expand only when a
-missing relationship can change a finding or criterion. Record gaps, truncation,
-and stale or unavailable graph evidence; never claim an exhaustive impact analysis
-from incomplete coverage. Do not generate or update a map during review.
+Use the documentation digest and graph to find callers, tests, dependencies
+and effects for the changed behavior. Reopen decisive candidate and baseline
+sources. Record stale references and missing relationships that affect the
+review. Keep the map read-only.
 
 Use `docs/README.md` and its index to find applicable architecture, layer,
 dependency, security, testing and language conventions; if unavailable, inspect

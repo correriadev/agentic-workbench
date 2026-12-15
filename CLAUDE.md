@@ -18,7 +18,7 @@ Start with Workbench for preparation, investigation, implementation, or resume. 
 
 Pass the `handoff` returned by `dispatch` when starting a worker. Verify shared memory across independent sessions with the [matched pilot procedure](docs/adr/guides/WORKBENCH.md#shared-run-memory-pilot).
 
-1. **Quick orientation:** Consult the `.project-mapper/graph.sqlite` map in `--offline` mode when available; otherwise, follow `docs/README.md` and its index. Check relevant sources and patterns in all cases.
+1. **Quick orientation:** Use `docs/.digest.md`, `docs/.graph.json` and `docs/README.md` to locate explanations. Confirm material claims in current sources and tests.
 2. **Lightweight, self-contained skills:** When editing any `skills/<name>/SKILL.md`, keep instructions direct, verifiable, and decoupled from external orchestrators.
 3. **Planning, build, and validation:** `new-scope` and `qa-scope plan` can initialize `SCOPE.md` and produce their plans in either order. `execute-scope` runs RED → GREEN and produces the planned evidence. `qa-scope check` judges that evidence against `qa.json`.
 4. **Integrated plugins:** Follow the guidelines for **Caveman** (concise responses, zero fluff), **Ponytail** (smallest complete change, YAGNI), and **Codebase Memory MCP** (graph queries before grep).
@@ -32,10 +32,10 @@ python scripts/sync_skills.py --dry-run
 python scripts/sync_skills.py --skill <skill-name>
 
 # Regenerate the documentation graph in docs/.graph.json
-python skills/project-mapper/scripts/generate_docs_graph.py docs
+python scripts/generate_docs_graph.py docs
 
 # Validate frontmatter and ontology in docs/
-python skills/project-mapper/scripts/validate_ontology.py docs
+python scripts/validate_ontology.py docs
 ```
 
 - In direct mode, Execute Scope can implement changes, create checks, or run existing scenarios. It presents the action, target, preconditions, effects, and verification before writing or causing effects. In planned mode, it records evidence by obligation and candidate in `tasks.json`.

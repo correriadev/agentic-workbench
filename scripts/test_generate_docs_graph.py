@@ -133,29 +133,6 @@ class BuildDocsGraphTests(unittest.TestCase):
                 graph["related_projects"],
             )
 
-    def test_feature_template_exposes_direct_source_routing_fields(self) -> None:
-        template = (Path(__file__).parent.parent / "references" / "DOCUMENT-TEMPLATE.md").read_text(
-            encoding="utf-8"
-        )
-
-        for field in ("entrypoints", "registration_files", "reference_files", "code_files", "test_files"):
-            self.assertIn(f'"{field}"', template)
-
-    def test_readme_rules_preserve_direct_path_fast_route(self) -> None:
-        rules = (Path(__file__).parent.parent / "references" / "README-RULES.md").read_text(
-            encoding="utf-8"
-        )
-
-        self.assertIn("exact path", rules.lower())
-
-    def test_architecture_rules_defines_size_limit_and_decomposition(self) -> None:
-        rules = (Path(__file__).parent.parent / "references" / "ARCHITECTURE-RULES.md").read_text(
-            encoding="utf-8"
-        )
-
-        self.assertIn("10,000", rules)
-        self.assertIn("docs/adr/", rules)
-
     def test_sorts_nodes_and_edges_for_stable_compact_output(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             docs = Path(temp_dir) / "docs"
@@ -433,19 +410,6 @@ class BuildDocsGraphTests(unittest.TestCase):
 
             with self.assertRaisesRegex(ValueError, "Unresolved routing target"):
                 build_docs_graph(docs)
-
-    def test_publication_contract_defines_macro_routing_rules(self) -> None:
-        skill_content = (Path(__file__).parents[1] / "references/stages/publish.md").read_text(encoding="utf-8")
-        self.assertIn("read: must | optional", skill_content)
-        self.assertIn("related_docs.must_read", skill_content)
-        self.assertIn("related_docs.optional", skill_content)
-        self.assertIn("exceeds 300 characters", skill_content)
-        self.assertIn("both must and optional", skill_content)
-
-    def test_template_defines_macro_routing_fields(self) -> None:
-        template = (Path(__file__).parents[1] / "references" / "DOCUMENT-TEMPLATE.md").read_text(encoding="utf-8")
-        self.assertIn("read: [must | optional]", template)
-        self.assertIn("when: \"[required only for optional, max 300 chars]\"", template)
 
 
 if __name__ == "__main__":

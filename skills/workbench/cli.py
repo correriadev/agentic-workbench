@@ -190,7 +190,7 @@ def route(*, intent, root, request, effects, obligations, evidence_refs, query=N
             findings = _find(root, query)
             result.update(status='findings' if findings else 'needs_more_evidence', findings=findings,
                           steps=['inspect-project'],
-                          suggested_tool='project-mapper' if (root / '.project-mapper/graph.sqlite').is_file() else None)
+                          suggested_tool='project-mapper' if (root / 'docs/.graph.json').is_file() else None)
         else:
             raise ValueError('Target kind must be source or artifact')
     elif intent == 'implement':

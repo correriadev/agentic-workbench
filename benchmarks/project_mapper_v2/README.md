@@ -1,6 +1,8 @@
-# Project Mapper V2 benchmark
+# Project Mapper benchmark
 
-Use the fourth MyMeetings map as the reference for future [Project Mapper V2](../../skills/project-mapper-v2/SKILL.md) trials. The score measures how much a reader can recover from a map on this fixture. It cannot establish the percentage of application behavior understood.
+Use the fourth MyMeetings map as the reference for future [Project Mapper](../../skills/project-mapper/SKILL.md) trials. The score measures how much a reader can recover from a map on this fixture. It cannot establish the percentage of application behavior understood.
+
+Apply the separate [scenario documentation, construction, and execution rubric](scenario-rubric.md) alongside the historical questions and semantic review. Keep the three outcomes and their evidence distinct; the historical score does not establish that a scenario can be constructed or run.
 
 | Publication | Questions 1–8 | Questions 9–18 | Total |
 |---|---:|---:|---:|
@@ -24,4 +26,4 @@ The reference linked 547 distinct tracked files, 141 of 154 files ending in Hand
 
 The four original publications were each evaluated by a fresh reader on the same 18 questions. Earlier maps were reused. The benchmark designer knew the prior results. Use a different project to test generalization.
 
-The reference skill SHA-256 is `69997a604a42023fd5bb26f217105e22e98b3eb64c7c0a5b492ca1c979f8844e`.
+The fourth run used the former project-mapper-v2 name. Its historical skill SHA-256 is `69997a604a42023fd5bb26f217105e22e98b3eb64c7c0a5b492ca1c979f8844e`.

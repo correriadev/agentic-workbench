@@ -35,8 +35,7 @@ is needed. The CLI returns the SHA-256 digest and an `inspect-artifact`
 step with `needs_more_evidence`. Supply the exact target and permitted effects
 in every handoff. A digest identifies the file and establishes no behavior.
 
-Use the published Project Mapper graph in `--offline` mode when it answers the
-question. Otherwise follow [the documentation index](../../README.md) and
+Use the documentation digest, graph and [index](../../README.md) to locate relevant behavior. Then
 inspect current source and tests. A search result is a lead, not proof of runtime
 behavior. Keep New Scope, Execute Scope, QA Scope, and review skills available
 independently.
@@ -62,10 +61,8 @@ stay outside the checkout. Normal closure removes the temporary journal.
 
 Legacy paths remain the default. An explicitly authorized preparation can create
 `.project-agent/`, append its ignore rule, and bind state to the checkout and Git
-worktree identity. Its `map/` is rebuildable; `work/` contains durable checkpoints;
-`evidence/` holds local artifacts. Do not copy this directory to another checkout.
-The mapper's `--state-root local` selects the prepared map; its default remains
-`.project-mapper/`. A tracked conflict is reported rather than removed.
+worktree identity. The work and evidence directories hold local state.
+Keep the shared map in `docs/.graph.json`. Tracked conflicts are reported and preserved.
 
 Bind the original target and values before claiming an external write. Claim
 and dispatch check this binding against the live QA contract. The first dispatch

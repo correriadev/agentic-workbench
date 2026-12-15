@@ -61,6 +61,7 @@ RENAMED_SKILLS = {
     "quality-gate": "qa-scope",
     "forge": "execute-scope",
     "project-memory": "project-mapper",
+    "project-mapper-v2": "project-mapper",
 }
 
 FAST_CODE_POLICY_TOKEN = b"{{FAST_CODE_SUBAGENTS_POLICY}}"
@@ -82,20 +83,8 @@ FAST_CODE_PROVIDER_POLICIES = {
     "opencode": _FAST_CODE_HAIKU_POLICY,
 }
 
-SEMANTIC_WORKER_POLICY_TOKEN = b"{{PROJECT_MAPPER_SEMANTIC_WORKER_POLICY}}"
-_SEMANTIC_HAIKU = (
-    "For semantic investigation workers, use `Task` with `model: haiku-5.5` "
-    "and `effort: extra-high` when permitted and available."
-)
-SEMANTIC_WORKER_PROVIDER_POLICIES = {
-    "antigravity": "For semantic investigation workers, use `invoke_subagent` with `Model: flash` when permitted and available; no effort parameter exists.",
-    "codex": "For semantic investigation workers, use `spawn_agent` with `model: gpt-6-luna`, `reasoning_effort: xhigh`, `fork_turns: none` when permitted and available.",
-    "claude": _SEMANTIC_HAIKU,
-    "opencode": _SEMANTIC_HAIKU,
-}
 PROVIDER_POLICY_TOKENS = {
     FAST_CODE_POLICY_TOKEN: FAST_CODE_PROVIDER_POLICIES,
-    SEMANTIC_WORKER_POLICY_TOKEN: SEMANTIC_WORKER_PROVIDER_POLICIES,
 }
 
 

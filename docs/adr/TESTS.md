@@ -24,10 +24,10 @@ Repository verification strategy combining structural ontology validation, graph
 | Integration | `python -m unittest discover -s tests -p 'test_workbench_*'` | Exercises routing, state, documentation, migration, recovery, and guidance fixtures. |
 | Integration | `python -m unittest discover -s tests -p 'test_workbench_orchestration*.py'` | Exercises shared run transitions, target checks, and interruption recovery through the Workbench entry. |
 | Integration | `python -m unittest discover -s skills/qa-scope/tests -p 'test_target_guard.py' -v` | Uses two temporary SQLite resources to check target-bound writes, readback and QA closure. |
-| Integration | `python skills/project-mapper/scripts/generate_docs_graph.py docs` | Generates and verifies integrity of the documentation relation graph |
-| Project Mapper V2 | [MyMeetings benchmark](../../benchmarks/project_mapper_v2/README.md) | Compare 18 documentation-only questions with the fourth-run baseline of 51/54. |
+| Integration | `python scripts/generate_docs_graph.py docs` | Generates and verifies integrity of the documentation relation graph |
+| Project Mapper | [MyMeetings benchmark](../../benchmarks/project_mapper_v2/README.md) | Compare 18 documentation-only questions with the fourth-run baseline of 51/54. |
 | E2E | `python scripts/sync_skills.py --dry-run` | Validates skill mirroring plans across all 4 coding agent targets |
-| Coverage | `python skills/project-mapper/scripts/validate_ontology.py docs` | Validates document frontmatter, node references, and structural schemas |
+| Coverage | `python scripts/validate_ontology.py docs` | Validates document frontmatter, node references, and structural schemas |
 
 ## MINIMUM COVERAGE
 
@@ -68,7 +68,7 @@ checks.
 
 ## PATTERNS & BEST PRACTICES
 
-- REQUIRED: Run `python skills/project-mapper/scripts/validate_ontology.py docs` after updating any documentation.
+- REQUIRED: Run `python scripts/validate_ontology.py docs` after updating any documentation.
 - REQUIRED: Test CLI delegation wrappers offline without network access or live tokens.
 - PROHIBITED: Hardcoding target machine paths in verification scripts.
 - PROHIBITED: Bypassing `--dry-run` when validating agent synchronization logic.

@@ -23,13 +23,15 @@ jobs:
       - name: Check the Antigravity wrapper offline
         shell: pwsh
         run: ./skills/ask-antigravity/scripts/Test-Invoke-Antigravity.ps1
+      - name: Install YAML support for Workbench documentation
+        run: python -m pip install "PyYAML>=6,<7"
       - name: Test Workbench contracts
         run: |
           python -m unittest discover -s tests
-          python -m unittest discover -s scripts -p 'test_sync_skills.py'
-          python -m unittest discover -s skills/project-mapper/tests
+          python -m unittest discover -s scripts
           python -m unittest discover -s skills/qa-scope/tests
           python -m unittest discover -s skills/new-scope/tests
           python -m unittest discover -s skills/execute-scope/tests
           python -m unittest discover -s skills/journey-verifier/tests
-          python skills/project-mapper/scripts/validate_ontology.py docs
+          python scripts/generate_docs_graph.py docs --check
+          python scripts/validate_ontology.py docs

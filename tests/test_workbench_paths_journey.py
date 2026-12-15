@@ -1,4 +1,4 @@
-"""Check checkout-local state against disposable Git worktrees and real mapper/QA code."""
+"""Check checkout-local state against disposable Git worktrees and documentation and QA boundaries."""
 import importlib.util
 import json
 import os
@@ -11,7 +11,7 @@ import unittest
 
 
 ROOT = Path(__file__).resolve().parents[1]
-MAPPER = ROOT / 'skills/project-mapper/scripts/project_mapper.py'
+
 
 
 def load(file, name):
@@ -68,17 +68,19 @@ class StateJourney(unittest.TestCase):
         before = self.candidate(self.root)
         history.write_text('{"event":2}', encoding='utf-8')
         self.assertEqual(self.candidate(self.root), before)
-        command = [sys.executable, '-B', str(MAPPER), str(self.root), '--state-root', 'local', 'map', '--worktree']
-        built = subprocess.run(command, env=self.env, capture_output=True, text=True)
-        self.assertEqual(built.returncode, 0, built.stderr)
-        self.assertTrue(first['map'].is_file())
-        rebuilt = subprocess.run(command, env=self.env, capture_output=True, text=True)
-        self.assertEqual(rebuilt.returncode, 0, rebuilt.stderr)
+        self.assertEqual(first['map'], self.root / 'docs/.graph.json')
+        self.assertEqual(second['map'], other / 'docs/.graph.json')
+        first['map'].write_text('{"nodes":[],"edges":[]}', encoding='utf-8')
+        self.assertFalse(second['map'].exists())
+        mapped = self.candidate(self.root)
+        self.assertNotEqual(mapped, before)
+        first['map'].write_text('{"nodes":[{"id":"README.md"}],"edges":[]}', encoding='utf-8')
+        rebuilt = self.candidate(self.root)
+        self.assertNotEqual(rebuilt, mapped)
         self.assertEqual(history.read_text(encoding='utf-8'), '{"event":2}')
-        self.assertEqual(self.candidate(self.root), before)
         (self.root / 'README.md').write_text('Changed distributed guidance.\n', encoding='utf-8')
         after_guide = self.candidate(self.root)
-        self.assertNotEqual(after_guide, before)
+        self.assertNotEqual(after_guide, rebuilt)
         copied = self.base / 'copied-checkout'
         copied.mkdir()
         shutil.copytree(first['root'], copied / '.project-agent')
@@ -87,7 +89,7 @@ class StateJourney(unittest.TestCase):
         print(json.dumps({'case': 'worktree-isolation', 'ignore_result': True,
                           'checkout_identity': identities, 'candidate_digest': before,
                           'candidate_after_guide': after_guide, 'preserved_history': history.read_text(),
-                          'map_path': str(first['map']), 'map_rebuild_exit': rebuilt.returncode}))
+                          'map_path': str(first['map']), 'mapped_candidate': rebuilt}))
 
     def test_tracked_state_conflict_is_reported_without_deletion(self):
         conflict = self.root / '.project-agent/work/existing.txt'
@@ -104,16 +106,6 @@ class StateJourney(unittest.TestCase):
                                       'git_dir': str((self.root / '.git').resolve())}))
         with self.assertRaisesRegex(ValueError, 'Tracked local state'):
             self.candidate(self.root)
-        sys.path.insert(0, str(ROOT / 'skills/project-mapper/scripts'))
-        try:
-            from scan_files import inventory
-            entries = inventory(self.root)['entries']
-        finally:
-            sys.path.pop(0)
-        row = next(item for item in entries if item['path'] == '.project-agent/work/existing.txt')
-        self.assertEqual(row['status'], 'blocked')
-        print(json.dumps({'case': 'tracked-conflict', 'tracked_path': row['path'],
-                          'mapper_status': row['status'], 'preserved': conflict.read_text()}))
 
 
 if __name__ == '__main__':
