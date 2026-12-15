@@ -64,13 +64,61 @@ def _heading_anchors(text):
             slug = f"{base}-{index}"
         anchors.add(slug)
         counts[base] = index + 1
-    return anchors
+def _heading_anchor_list(text):
+    counts = {}
+    anchors = set()
+    ordered = []
+    fence = None
+    for line in text.splitlines():
+        fence_match = _FENCE.match(line)
+        if fence_match:
+            marker = fence_match.group(1)
+            rest = line[fence_match.end():].strip()
+            if fence is None:
+                fence = (marker[0], len(marker))
+            elif fence[0] == marker[0] and len(marker) >= fence[1] and not rest:
+                fence = None
+            continue
+        if fence is not None:
+            continue
+        match = _HEADING.match(line)
+        if not match:
+            continue
+        base = _slugify(match.group(1))
+        if not base:
+            continue
+        index = counts.get(base, 0)
+        slug = base if index == 0 else f"{base}-{index}"
+        while slug in anchors:
+            index += 1
+            slug = f"{base}-{index}"
+        anchors.add(slug)
+        level = len(line.lstrip()) - len(line.lstrip().lstrip('#'))
+        ordered.append((level, slug))
+        counts[base] = index + 1
+    return anchors, ordered
 
 
+def _heading_anchors(text):
+    return _heading_anchor_list(text)[0]
+
+
+def _first_heading_anchor(text):
+    _, ordered = _heading_anchor_list(text)
+    if not ordered:
+        return None
+    for level, slug in ordered:
+        if level == 1:
+            return slug
+    return ordered[0][1]
+
+
+_INLINE_CODE = re.compile(r"`[^`]+`")
 _IGNORED_DIRS = {
     '.git', '.hg', '.svn', '.venv', 'venv', 'node_modules', '__pycache__',
-    '.pytest_cache', '.mypy_cache', 'obj', 'dist', 'build', 'target',
-    'CMakeFiles', 'htmlcov', '.idea', '.vs', '.next', '.workbench',
+    '.pytest_cache', '.mypy_cache', '.tox', '.nox', '.ruff_cache', '.gradle',
+    '.turbo', '__snapshots__', '.cache', 'coverage', 'obj', 'dist', 'build',
+    'target', 'CMakeFiles', 'htmlcov', '.idea', '.vs', '.next', '.workbench',
     '.project-mapper', '.project-agent',
 }
 _DOTNET_BIN_SUBDIRS = {'Debug', 'Release', 'x64', 'x86'}
@@ -79,11 +127,14 @@ _IGNORED_EXTS = {
     '.tar', '.gz', '.7z', '.woff', '.woff2', '.ttf', '.eot', '.mp4', '.mp3',
     '.wav', '.exe', '.dll', '.so', '.dylib', '.bin', '.o', '.a', '.lib',
     '.elf', '.hex', '.s19', '.uf2', '.img', '.iso', '.wasm', '.pdb', '.su',
-    '.pyc', '.pyo', '.lock', '.sqlite', '.db',
+    '.pyc', '.pyo', '.lock', '.sqlite', '.db', '.snap',
 }
+_IGNORED_SUFFIXES = ('.js.map', '.css.map', '.min.js', '.min.css')
 _IGNORED_NAMES = {
     'package-lock.json', 'yarn.lock', 'pnpm-lock.yaml', 'Cargo.lock',
-    'poetry.lock', '.gitignore', '.gitattributes', '.editorconfig', 'LICENSE',
+    'poetry.lock', 'uv.lock', 'bun.lockb', 'composer.lock', 'Gemfile.lock',
+    'mix.lock', 'flake.lock', 'LICENSE', 'LICENSE.md', 'LICENSE.txt',
+    'CHANGELOG.md', 'Thumbs.db',
 }
 _BUILD_NAMES = {'Kconfig', 'Makefile', 'Dockerfile', 'Jenkinsfile', 'Procfile'}
 _CAMEL_WORD = re.compile(r'[A-Z]+(?=[A-Z][a-z0-9]|$)|[A-Z][a-z0-9]*')
@@ -145,7 +196,7 @@ class Coverage:
             self._findings[location] = text
             self._decisions.pop(location, None)
 
-    def inventory(self, root, rules):
+    def inventory(self, root, rules, *, per_file=False):
         """Add candidates from relative file globs and line patterns, independently of owner keys."""
         root = Path(root).resolve(strict=True)
         if not root.is_dir():
@@ -165,13 +216,28 @@ class Coverage:
                 if b'\x00' in raw_head:
                     self._flag(f'source:{name}', 'Binary file')
                     continue
-                found = False
+                matches = []
                 with path.open(encoding='utf-8-sig', errors='replace') as lines:
                     for number, line in enumerate(lines, 1):
                         if match.search(line):
-                            self._flag(f'source:{name}:{number}', line.strip())
-                            found = True
-                if not found:
+                            matches.append((number, line.strip()))
+                if matches:
+                    if self._findings.get(f'source:{name}') == 'Inspect file: no pattern match':
+                        self._findings.pop(f'source:{name}', None)
+                        self._decisions.pop(f'source:{name}', None)
+                    if per_file:
+                        first_num, first_txt = matches[0]
+                        if len(matches) == 1:
+                            self._flag(f'source:{name}:{first_num}', first_txt)
+                        else:
+                            sample = ','.join(f'L{n}' for n, _ in matches[:4])
+                            if len(matches) > 4:
+                                sample += ',...'
+                            self._flag(f'source:{name}:{first_num}', f'[{len(matches)} matches @ {sample}] {first_txt}')
+                    else:
+                        for number, txt in matches:
+                            self._flag(f'source:{name}:{number}', txt)
+                else:
                     self._flag(f'source:{name}', 'Inspect file: no pattern match')
         self._source = root
 
@@ -208,7 +274,8 @@ class Coverage:
                         continue
                     if fence is not None:
                         continue
-                    if _GAP.search(line) or _TEST_COUNT_SUMMARY.search(line):
+                    plain_line = _INLINE_CODE.sub('', line)
+                    if _GAP.search(plain_line) or _TEST_COUNT_SUMMARY.search(line):
                         active_map[f'map:{name}:{number}'] = line.strip()
             for loc in [k for k in self._findings if k.startswith('map:') and k not in active_map]:
                 self._findings.pop(loc, None)
@@ -253,7 +320,9 @@ class Coverage:
                 kept_dirs.append(d)
             dirnames[:] = kept_dirs
             for fname in sorted(filenames):
-                if fname in _IGNORED_NAMES:
+                if fname in _IGNORED_NAMES or (fname.startswith('.') and not rel_dir.startswith('.github')):
+                    continue
+                if fname.lower().endswith(_IGNORED_SUFFIXES):
                     continue
                 if same_root and (fname == '.graph.json' or fname.endswith('.md')):
                     continue
@@ -388,15 +457,16 @@ class Coverage:
         for location in locations:
             self.dismiss(location, reason)
 
-    def ingest_map(self, docs=None):
+    def ingest_map(self, docs=None, *, strict=True):
         """Sync mapper-routing evidence into owner inventory and open claims for independent verify()."""
         if docs is not None:
             self.scan_map(docs)
         if not self._docs:
             raise ValueError("Run scan_map(docs) before ingest_map().")
-        errors = validate_map(self._docs, self._source)
-        if errors:
-            raise ValueError("Fix map validation errors before ingest_map(): " + errors[0])
+        if strict:
+            errors = validate_map(self._docs, self._source)
+            if errors:
+                raise ValueError("Fix map validation errors before ingest_map(): " + errors[0])
         self._refresh()
         for path in sorted(self._docs.rglob('*.md')):
             if not path.is_file() or not path.resolve().is_relative_to(self._docs):
@@ -406,41 +476,77 @@ class Coverage:
             blocks = _ROUTING_BLOCK.findall(text)
             if not blocks:
                 continue
-            data = json.loads(blocks[0])
-            page_id = data['id']
-            owner = page_id.partition(':')[0] or page_id
-            anchors = _heading_anchors(text)
-            if not anchors:
+            try:
+                data = json.loads(blocks[0])
+            except json.JSONDecodeError:
+                if strict:
+                    raise
                 continue
-            anchor = sorted(anchors)[0]
-            prose = _ROUTING_BLOCK.sub('', text)
+            if not isinstance(data, dict) or not isinstance(data.get('id'), str) or not data['id'].strip():
+                continue
+            page_id = data['id']
+            existing = self._items.get(page_id)
+            owner = existing['owner'] if existing else (page_id.partition(':')[0] or page_id)
+            anchor = _first_heading_anchor(text)
+            if not anchor:
+                continue
             sources = data.get('sources', [])
-            if not sources:
+            if not isinstance(sources, list) or not sources:
                 continue
             ev_parts = []
             cited_locators = set()
             for s in sources:
+                if not isinstance(s, dict) or not s.get('path') or not s.get('locator'):
+                    continue
                 self.discover('owner', page_id, owner, f"{s['path']}:{s['locator']}")
                 ev_parts.append(f"{s['path']}:{s['locator']}")
                 cited_locators.add((s['path'], s['locator']))
-            source_paths = {s['path'] for s in sources}
+            if not ev_parts:
+                continue
+            source_paths = {p for p, _ in cited_locators}
             by_file = {}
             for loc in list(self._findings):
                 if loc.startswith('source:') and loc not in self._decisions:
                     rest = loc[len('source:'):]
-                    fpath = rest.rsplit(':', 1)[0] if ':' in rest else rest
+                    head, sep, tail = rest.rpartition(':')
+                    fpath = head if sep and tail.isdigit() else rest
                     by_file.setdefault(fpath, []).append(loc)
             for fpath, locs in by_file.items():
                 if fpath not in source_paths:
                     continue
-                if len(locs) == 1:
+                if len(locs) == 1 and not self._findings[locs[0]].startswith('['):
                     self.assign(locs[0], page_id, owner)
                     continue
                 for loc in locs:
                     line_txt = self._findings[loc]
-                    if any(loc_str in line_txt or loc_str in prose for p, loc_str in cited_locators if p == fpath):
+                    rest = loc[len('source:'):]
+                    head, sep, tail = rest.rpartition(':')
+                    line_no = int(tail) if sep and tail.isdigit() else None
+                    matched = False
+                    for p, loc_str in cited_locators:
+                        if p != fpath:
+                            continue
+                        loc_s = loc_str.strip()
+                        l_match = re.fullmatch(r'#?L?(\d+)(?:-L?(\d+))?', loc_s)
+                        if l_match and line_no is not None:
+                            s_l = int(l_match.group(1))
+                            e_l = int(l_match.group(2) or s_l)
+                            if s_l <= line_no <= e_l:
+                                matched = True
+                                break
+                        else:
+                            leaf = _locator_leaf(loc_s)
+                            if loc_s in line_txt or (leaf and re.search(rf'\b{re.escape(leaf)}\b', line_txt)):
+                                matched = True
+                                break
+                    if matched:
                         self.assign(loc, page_id, owner)
-            self.submit(page_id, 'explained', f'{rel}#{anchor}', '; '.join(ev_parts))
+            claim_anchor = f'{rel}#{anchor}'
+            claim_ev = '; '.join(ev_parts)
+            item = self._items.get(page_id, {})
+            if item.get('claim') and item['claim'][1:] == (claim_anchor, claim_ev) and not item.get('next'):
+                continue
+            self.submit(page_id, 'explained', claim_anchor, claim_ev)
 
     def discover(self, origin, key, owner, location):
         """Merge owner and independent source findings by behavior, not file."""
@@ -630,6 +736,12 @@ def _is_clean_rel(rel_path):
     return not p.is_absolute() and '..' not in p.parts
 
 
+def _locator_leaf(loc):
+    head = loc.split('(', 1)[0] if not loc.startswith('(') else loc
+    parts = [p for p in re.split(r'::|->|[.)\s:#/]+|\(\*', head) if p]
+    return parts[-1] if parts else ''
+
+
 def _resolve_in(root, rel_path):
     if not _is_clean_rel(rel_path):
         return None
@@ -713,7 +825,7 @@ def validate_map(docs_root, source_root=None):
                         elif isinstance(locator, str) and locator.strip():
                             loc = locator.strip()
                             src_text = resolved_src.read_text(encoding='utf-8-sig', errors='replace')
-                            line_match = re.fullmatch(r'L?(\d+)(?:-L?(\d+))?', loc)
+                            line_match = re.fullmatch(r'#?L?(\d+)(?:-L?(\d+))?', loc)
                             if line_match:
                                 max_line = len(src_text.splitlines()) or 1
                                 start_l = int(line_match.group(1))
@@ -721,9 +833,7 @@ def validate_map(docs_root, source_root=None):
                                 if start_l < 1 or end_l < start_l or end_l > max_line:
                                     errors.append(f'{rel}: locator {loc!r} out of range for {src_path}')
                             else:
-                                head = loc.split('(', 1)[0] if not loc.startswith('(') else loc
-                                parts = [p for p in re.split(r'::|[.)\s:]+|\(\*', head) if p]
-                                leaf = parts[-1] if parts else ''
+                                leaf = _locator_leaf(loc)
                                 if loc not in src_text and (not leaf or leaf not in src_text):
                                     errors.append(f'{rel}: locator {loc!r} not found in {src_path}')
         related = data.get('related', [])
@@ -893,22 +1003,294 @@ def validate_map(docs_root, source_root=None):
     return errors
 
 
+def _extract_title(text, fallback):
+    fence = None
+    for line in text.splitlines():
+        fm = _FENCE.match(line)
+        if fm:
+            marker = fm.group(1)
+            rest = line[fm.end():].strip()
+            if fence is None:
+                fence = (marker[0], len(marker))
+            elif fence[0] == marker[0] and len(marker) >= fence[1] and not rest:
+                fence = None
+            continue
+        if fence is not None:
+            continue
+        m = _HEADING.match(line)
+        if m:
+            return m.group(1).strip()
+    return fallback
+
+
+def sync_documents(docs_root):
+    """Derive and write sorted .graph.json['documents'] from mapper-routing blocks."""
+    docs = Path(docs_root).resolve(strict=True)
+    if not docs.is_dir():
+        raise ValueError(f'Not a directory: {docs_root}')
+    entries = []
+    for path in sorted(docs.rglob('*.md')):
+        if not path.is_file() or not path.resolve().is_relative_to(docs):
+            continue
+        rel = path.relative_to(docs).as_posix()
+        text = path.read_text(encoding='utf-8-sig')
+        blocks = _ROUTING_BLOCK.findall(text)
+        if not blocks:
+            continue
+        data = json.loads(blocks[0])
+        if not isinstance(data, dict) or not isinstance(data.get('id'), str) or not data['id'].strip():
+            raise ValueError(f'{rel}: mapper-routing missing valid id')
+        related = []
+        for r in data.get('related', []):
+            if isinstance(r, dict):
+                when_val = r.get('when') if 'when' in r else r.get('condition', '')
+                related.append({'target': r.get('target', ''), 'when': when_val})
+        related.sort(key=lambda r: (r['target'], r['when']))
+        entries.append({
+            'id': data['id'],
+            'path': rel,
+            'title': _extract_title(text, data['id']),
+            'aliases': sorted(data.get('aliases', [])),
+            'related': related,
+        })
+    entries.sort(key=lambda d: d['id'])
+    graph_path = docs / '.graph.json'
+    if graph_path.is_file():
+        graph = json.loads(graph_path.read_text(encoding='utf-8-sig'))
+        if not isinstance(graph, dict):
+            raise ValueError('.graph.json: root must be a JSON object')
+    else:
+        graph = {'nodes': [], 'edges': []}
+    graph['documents'] = entries
+    graph_path.write_text(json.dumps(graph, indent=2) + '\n', encoding='utf-8')
+    return len(entries)
+
+
+def _load_or_new(ledger_path):
+    p = Path(ledger_path)
+    return Coverage.load(p) if p.is_file() else Coverage()
+
+
+def _select_locations(ledger, locs, prefix, glob_pat):
+    cands = ledger.candidates()
+    selected = list(locs or [])
+    if prefix:
+        selected.extend(k for k in sorted(cands) if k.startswith(prefix))
+    if glob_pat:
+        from fnmatch import fnmatch
+        selected.extend(k for k in sorted(cands) if fnmatch(k, glob_pat))
+    return list(dict.fromkeys(selected))
+
+
 def main(argv=None):
     import argparse
+    import os
     import sys
 
-    parser = argparse.ArgumentParser(description='Validate Project Mapper docs and graph.')
-    parser.add_argument('docs', help='Path to docs directory')
-    parser.add_argument('--source', help='Optional target repository root for source route checks')
-    args = parser.parse_args(argv)
+    subcommands = {
+        'tree', 'inventory', 'scan-map', 'candidates', 'assign', 'dismiss',
+        'sync-documents', 'ingest', 'pending', 'verify', 'reopen', 'status', 'validate',
+    }
+    raw_args = list(sys.argv[1:] if argv is None else argv)
+    if raw_args and raw_args[0] not in subcommands and not raw_args[0].startswith('-'):
+        raw_args = ['validate'] + raw_args
+
+    parser = argparse.ArgumentParser(description='Project Mapper coverage ledger and validator.')
+    sub = parser.add_subparsers(dest='cmd', required=True)
+
+    p_val = sub.add_parser('validate', help='Validate docs and .graph.json')
+    p_val.add_argument('docs')
+    p_val.add_argument('--source')
+
+    p_tree = sub.add_parser('tree', help='Summarize source directories, extensions, and build files')
+    p_tree.add_argument('--source', required=True)
+    p_tree.add_argument('--docs')
+
+    p_inv = sub.add_parser('inventory', help='Scan source globs into temp ledger')
+    p_inv.add_argument('--ledger', required=True)
+    p_inv.add_argument('--source', required=True)
+    p_inv.add_argument('--docs')
+    p_inv.add_argument('--rule', action='append', required=True, help='GLOB=REGEX')
+    p_inv.add_argument('--per-file', action='store_true')
+
+    p_scan = sub.add_parser('scan-map', help='Scan docs for gap markers and test-count summaries')
+    p_scan.add_argument('--ledger', required=True)
+    p_scan.add_argument('--docs', required=True)
+
+    p_cand = sub.add_parser('candidates', help='List outstanding candidates')
+    p_cand.add_argument('--ledger', required=True)
+    p_cand.add_argument('--summary', action='store_true')
+    p_cand.add_argument('--kind', choices=['inventory', 'map', 'source'])
+    p_cand.add_argument('--prefix')
+
+    p_assign = sub.add_parser('assign', help='Assign candidates to a capability key')
+    p_assign.add_argument('--ledger', required=True)
+    p_assign.add_argument('--key', required=True)
+    p_assign.add_argument('--owner', required=True)
+    p_assign.add_argument('--loc', action='append')
+    p_assign.add_argument('--prefix')
+    p_assign.add_argument('--glob')
+
+    p_dis = sub.add_parser('dismiss', help='Dismiss out-of-scope candidates')
+    p_dis.add_argument('--ledger', required=True)
+    p_dis.add_argument('--reason', required=True)
+    p_dis.add_argument('--loc', action='append')
+    p_dis.add_argument('--prefix')
+    p_dis.add_argument('--glob')
+
+    p_sync = sub.add_parser('sync-documents', help='Derive .graph.json documents from mapper-routing')
+    p_sync.add_argument('docs')
+
+    p_ing = sub.add_parser('ingest', help='Sync mapper-routing evidence into ledger')
+    p_ing.add_argument('--ledger', required=True)
+    p_ing.add_argument('--docs')
+    p_ing.add_argument('--draft', action='store_true')
+
+    p_pend = sub.add_parser('pending', help='Show pending verification items')
+    p_pend.add_argument('--ledger', required=True)
+
+    p_ver = sub.add_parser('verify', help='Record independent verification')
+    p_ver.add_argument('--ledger', required=True)
+    p_ver.add_argument('--key', required=True)
+    p_ver.add_argument('--reviewer', required=True)
+    p_ver.add_argument('--finding', required=True)
+
+    p_reopen = sub.add_parser('reopen', help='Reopen a capability key')
+    p_reopen.add_argument('--ledger', required=True)
+    p_reopen.add_argument('--key', required=True)
+    p_reopen.add_argument('--question', required=True)
+
+    p_st = sub.add_parser('status', help='Evaluate completion status')
+    p_st.add_argument('--ledger', required=True)
+    grp = p_st.add_mutually_exclusive_group(required=True)
+    grp.add_argument('--reader-passed', action='store_true')
+    grp.add_argument('--no-reader', action='store_true')
+    p_st.add_argument('--limit')
+
+    args = parser.parse_args(raw_args)
     try:
-        errors = validate_map(args.docs, args.source)
-    except (OSError, ValueError) as exc:
+        if args.cmd == 'validate':
+            errors = validate_map(args.docs, args.source)
+            for err in errors:
+                print(err, file=sys.stderr)
+            return 1 if errors else 0
+        if args.cmd == 'sync-documents':
+            count = sync_documents(args.docs)
+            print(json.dumps({'documents': count}))
+            return 0
+        if args.cmd == 'tree':
+            src = Path(args.source).resolve(strict=True)
+            docs_rel = None
+            if args.docs:
+                d = Path(args.docs).resolve(strict=True)
+                if d.is_relative_to(src) and d != src:
+                    docs_rel = d.relative_to(src).as_posix()
+            exts = {}
+            top_dirs = {}
+            builds = []
+            for dirpath, dirnames, filenames in os.walk(src):
+                rel_dir = Path(dirpath).relative_to(src).as_posix()
+                has_csproj = any(f.endswith(('.csproj', '.fsproj', '.vbproj', '.sln')) for f in filenames)
+                kept = []
+                for d in sorted(dirnames):
+                    if d in _IGNORED_DIRS or (d.startswith('.') and d != '.github'):
+                        continue
+                    if d == 'bin' and (has_csproj or (Path(dirpath) / 'bin' / 'Debug').is_dir() or (Path(dirpath) / 'bin' / 'Release').is_dir()):
+                        continue
+                    if Path(dirpath).name == 'bin' and d in _DOTNET_BIN_SUBDIRS:
+                        continue
+                    cr = d if rel_dir == '.' else f'{rel_dir}/{d}'
+                    if docs_rel and (cr == docs_rel or cr.startswith(docs_rel + '/')):
+                        continue
+                    kept.append(d)
+                dirnames[:] = kept
+                for f in filenames:
+                    if f in _IGNORED_NAMES or (f.startswith('.') and not rel_dir.startswith('.github')) or f.lower().endswith(_IGNORED_SUFFIXES):
+                        continue
+                    ext = Path(f).suffix.lower()
+                    if ext in _IGNORED_EXTS:
+                        continue
+                    if ext:
+                        exts[ext] = exts.get(ext, 0) + 1
+                    elif f in _BUILD_NAMES:
+                        builds.append(f if rel_dir == '.' else f'{rel_dir}/{f}')
+                    top = rel_dir.split('/', 1)[0]
+                    top_dirs[top] = top_dirs.get(top, 0) + 1
+            print(json.dumps({'top_dirs': top_dirs, 'extensions': dict(sorted(exts.items())), 'build_files': sorted(builds)}, indent=2))
+            return 0
+
+        ledger = _load_or_new(args.ledger)
+        if args.cmd == 'inventory':
+            if args.docs:
+                ledger.scan_map(args.docs)
+            rules = {}
+            for item in args.rule:
+                if '=' not in item:
+                    raise ValueError(f'Expected GLOB=REGEX, got: {item}')
+                g, rx = item.split('=', 1)
+                rules[g] = rx
+            ledger.inventory(args.source, rules, per_file=args.per_file)
+            ledger.save(args.ledger)
+            print(json.dumps({'candidates': len(ledger.candidates())}))
+            return 0
+        if args.cmd == 'scan-map':
+            ledger.scan_map(args.docs)
+            ledger.save(args.ledger)
+            print(json.dumps({'candidates': len(ledger.candidates())}))
+            return 0
+        if args.cmd == 'candidates':
+            cands = ledger.candidates()
+            if args.kind:
+                cands = {k: v for k, v in cands.items() if k.startswith(args.kind + ':')}
+            if args.prefix:
+                cands = {k: v for k, v in cands.items() if k.startswith(args.prefix)}
+            if args.summary:
+                counts = {}
+                for k in cands:
+                    bucket = k.split(':', 2)[:2]
+                    bkey = ':'.join(bucket)
+                    counts[bkey] = counts.get(bkey, 0) + 1
+                print(json.dumps({'total': len(cands), 'buckets': counts}, indent=2))
+            else:
+                print(json.dumps(cands, indent=2))
+            return 0
+        if args.cmd == 'assign':
+            locs = _select_locations(ledger, args.loc, args.prefix, args.glob)
+            ledger.assign_many(locs, args.key, args.owner)
+            ledger.save(args.ledger)
+            print(json.dumps({'assigned': len(locs)}))
+            return 0
+        if args.cmd == 'dismiss':
+            locs = _select_locations(ledger, args.loc, args.prefix, args.glob)
+            ledger.dismiss_many(locs, args.reason)
+            ledger.save(args.ledger)
+            print(json.dumps({'dismissed': len(locs)}))
+            return 0
+        if args.cmd == 'ingest':
+            ledger.ingest_map(args.docs, strict=not args.draft)
+            ledger.save(args.ledger)
+            print(json.dumps({'candidates': len(ledger.candidates()), 'pending': len(ledger.pending())}))
+            return 0
+        if args.cmd == 'pending':
+            print(json.dumps(ledger.pending(), indent=2))
+            return 0
+        if args.cmd == 'verify':
+            ledger.verify(args.key, args.reviewer, args.finding)
+            ledger.save(args.ledger)
+            print(json.dumps({'verified': args.key, 'pending': len(ledger.pending())}))
+            return 0
+        if args.cmd == 'reopen':
+            ledger.reopen(args.key, args.question)
+            ledger.save(args.ledger)
+            print(json.dumps({'reopened': args.key}))
+            return 0
+        if args.cmd == 'status':
+            st = ledger.status(reader=bool(args.reader_passed), limit=args.limit)
+            print(st)
+            return 0
+    except (OSError, ValueError, KeyError, json.JSONDecodeError) as exc:
         print(str(exc), file=sys.stderr)
         return 1
-    for err in errors:
-        print(err, file=sys.stderr)
-    return 1 if errors else 0
 
 
 if __name__ == '__main__':

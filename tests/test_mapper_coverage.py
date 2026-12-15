@@ -516,3 +516,95 @@ class CoverageCheck(unittest.TestCase):
             self.assertIn('api:http', ledger.pending())
             ledger.verify('api:http', 'reviewer', 'verified go and rust handlers')
             self.assertEqual(ledger.status(reader=True), 'complete')
+
+    def test_per_file_inventory_ingest_preserves_review_and_multi_hit_isolation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src = root / 'src'
+            docs = root / 'docs'
+            src.mkdir()
+            docs.mkdir()
+            (src / 'orders.py').write_text('def create_order(): pass\ndef cancel_order(): pass\n')
+            (docs / 'orders.md').write_text(
+                '# Orders\n'
+                '```mapper-routing\n'
+                '{"id":"orders:main","aliases":["orders"],"sources":[{"role":"writer","path":"src/orders.py","locator":"create_order"}],"related":[]}\n'
+                '```\n\n'
+                '## Acceptance Criteria\n'
+                'Uses `OrderStatus.Pending` and [src/orders.py](src/orders.py#L1) for `create_order`.\n'
+            )
+            (docs / '.graph.json').write_text(
+                '{"nodes":[],"edges":[],"documents":[{"id":"orders:main","path":"orders.md","title":"Orders","aliases":["orders"],"related":[]}]}'
+            )
+            ledger = type(self.ledger)()
+            ledger.scan_map(docs)
+            # No match initially, then match clears stale Inspect file
+            ledger.inventory(root, {'src/orders.py': 'NOPE'})
+            self.assertIn('source:src/orders.py', ledger.candidates())
+            ledger.inventory(root, {'src/orders.py': 'def '})
+            self.assertNotIn('source:src/orders.py', ledger.candidates())
+            # Multi-hit: create_order is assigned, cancel_order stays open despite create_order in prose
+            ledger.ingest_map()
+            self.assertIn('source:src/orders.py:2', ledger.candidates())
+            self.assertNotIn('source:src/orders.py:1', ledger.candidates())
+            self.assertEqual(ledger.pending()['orders:main'][1], 'Verify orders.md#orders')
+            ledger.assign('source:src/orders.py:2', 'orders:main', 'orders')
+            ledger.verify('orders:main', 'reviewer', 'verified both')
+            # Re-running ingest_map preserves existing review when claim is unchanged
+            ledger.ingest_map()
+            self.assertEqual(ledger.status(reader=True), 'complete')
+
+            # per_file=True collapses multi-match file into 1 summary candidate
+            pf = type(self.ledger)()
+            pf.scan_map(docs)
+            pf.inventory(root, {'src/orders.py': 'def '}, per_file=True)
+            cands = pf.candidates()
+            self.assertEqual(list(cands.keys()), ['source:src/orders.py:1'])
+            self.assertIn('[2 matches @ L1,L2]', cands['source:src/orders.py:1'])
+
+    def test_cli_subcommands_sync_documents_and_hash_line_locators(self):
+        import json
+        import subprocess
+        import sys
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src = root / 'src'
+            docs = root / 'docs'
+            src.mkdir()
+            docs.mkdir()
+            (src / 'service.cs').write_text('class OrderService { void CreateAsync() {} }\n')
+            (docs / 'orders.md').write_text(
+                '# Order Service\n'
+                '```mapper-routing\n'
+                '{"id":"orders:svc","aliases":["svc"],"sources":['
+                '{"role":"writer","path":"src/service.cs","locator":"OrderService#CreateAsync"},'
+                '{"role":"observer","path":"src/service.cs","locator":"#L1"}'
+                '],"related":[]}\n'
+                '```\n\n'
+                'Calls [src/service.cs](src/service.cs#L1).\n'
+            )
+            with tempfile.TemporaryDirectory() as ext:
+                ledger_path = Path(ext) / 'ledger.json'
+                run = lambda *args: subprocess.run(
+                    [sys.executable, str(HELPER), *args], capture_output=True, text=True
+                )
+                self.assertEqual(run('tree', '--source', str(root), '--docs', str(docs)).returncode, 0)
+                self.assertEqual(run('sync-documents', str(docs)).returncode, 0)
+                graph = json.loads((docs / '.graph.json').read_text())
+                self.assertEqual(graph['documents'][0]['title'], 'Order Service')
+                self.assertEqual(run('validate', str(docs), '--source', str(root)).returncode, 0)
+                self.assertEqual(
+                    run('inventory', '--ledger', str(ledger_path), '--source', str(root), '--docs', str(docs),
+                        '--rule', 'src/*.cs=class ', '--per-file').returncode,
+                    0,
+                )
+                self.assertEqual(run('ingest', '--ledger', str(ledger_path), '--docs', str(docs)).returncode, 0)
+                self.assertEqual(
+                    run('verify', '--ledger', str(ledger_path), '--key', 'orders:svc',
+                        '--reviewer', 'rev', '--finding', 'checked').returncode,
+                    0,
+                )
+                st = run('status', '--ledger', str(ledger_path), '--reader-passed')
+                self.assertEqual(st.returncode, 0)
+                self.assertEqual(st.stdout.strip(), 'complete')
