@@ -1062,7 +1062,7 @@ def sync_documents(docs_root):
     else:
         graph = {'nodes': [], 'edges': []}
     graph['documents'] = entries
-    graph_path.write_text(json.dumps(graph, indent=2) + '\n', encoding='utf-8')
+    graph_path.write_text(json.dumps(graph, separators=(',', ':'), ensure_ascii=False), encoding='utf-8')
     return len(entries)
 
 

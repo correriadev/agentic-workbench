@@ -49,7 +49,7 @@ Place one fenced `mapper-routing` JSON block directly after each topic page's H1
 - **`related`**: Target page IDs and a short `when` condition.
 
 ## `.graph.json` Schema
-Use `python3 <skill_dir>/coverage_check.py sync-documents <docs>` to derive and sort `documents` deterministically from `mapper-routing` blocks, while maintaining `nodes` and `edges`:
+Write `.graph.json` as compact single-line JSON (no indentation/whitespace) to minimize file size. Use `python3 <skill_dir>/coverage_check.py sync-documents <docs>` to derive and sort `documents` deterministically from `mapper-routing` blocks and compact the file, while maintaining `nodes` and `edges` (shown indented here for readability only):
 
 ```json
 {

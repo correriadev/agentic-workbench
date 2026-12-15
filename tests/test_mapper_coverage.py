@@ -591,7 +591,9 @@ class CoverageCheck(unittest.TestCase):
                 )
                 self.assertEqual(run('tree', '--source', str(root), '--docs', str(docs)).returncode, 0)
                 self.assertEqual(run('sync-documents', str(docs)).returncode, 0)
-                graph = json.loads((docs / '.graph.json').read_text())
+                raw_graph = (docs / '.graph.json').read_text()
+                self.assertEqual(len(raw_graph.splitlines()), 1)
+                graph = json.loads(raw_graph)
                 self.assertEqual(graph['documents'][0]['title'], 'Order Service')
                 self.assertEqual(run('validate', str(docs), '--source', str(root)).returncode, 0)
                 self.assertEqual(
