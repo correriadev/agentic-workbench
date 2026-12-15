@@ -9,7 +9,12 @@ _GAP = re.compile(
     r"\b(pending|uninspected|untraced|unresolved|unverified|unmapped|"
     r"remain[s]? open|not (?:yet )?(?:inspected|traced|established|verified)|"
     r"have not been traced|TODO|FIXME)\b", re.I)
-_TEST_COUNT_SUMMARY = re.compile(r"\b[A-Za-z_]\w*(?:Tests?|Specs?)\b\s*\(\d+\)")
+_TEST_COUNT_SUMMARY = re.compile(
+    r"(?:\b[A-Za-z_]\w*(?:Tests?|Specs?)\b|\b(?:test|spec)_[A-Za-z0-9_]+\.py|"
+    r"\b[A-Za-z0-9_-]+\.(?:test|spec)\.[jt]sx?|\b[A-Za-z0-9_]+_test\.go)"
+    r"\s*\(\d+(?:\s+(?:tests?|cases?))?\)",
+    re.I,
+)
 
 _HEADING = re.compile(r"^\s{0,3}#{1,6}[ \t]+(.+?)[ \t]*#*[ \t]*$")
 _FENCE = re.compile(r"^\s{0,3}(`{3,}|~{3,})")
@@ -64,26 +69,36 @@ def _heading_anchors(text):
 
 _IGNORED_DIRS = {
     '.git', '.hg', '.svn', '.venv', 'venv', 'node_modules', '__pycache__',
-    '.pytest_cache', '.mypy_cache', 'bin', 'obj', 'dist', 'build', 'target',
-    '.idea', '.vs', '.next', '.workbench', '.project-mapper', '.project-agent',
+    '.pytest_cache', '.mypy_cache', 'obj', 'dist', 'build', 'target',
+    'CMakeFiles', 'htmlcov', '.idea', '.vs', '.next', '.workbench',
+    '.project-mapper', '.project-agent',
 }
+_DOTNET_BIN_SUBDIRS = {'Debug', 'Release', 'x64', 'x86'}
 _IGNORED_EXTS = {
     '.png', '.jpg', '.jpeg', '.gif', '.svg', '.ico', '.webp', '.pdf', '.zip',
     '.tar', '.gz', '.7z', '.woff', '.woff2', '.ttf', '.eot', '.mp4', '.mp3',
-    '.wav', '.exe', '.dll', '.so', '.dylib', '.bin', '.pyc', '.pyo', '.lock',
-    '.sqlite', '.db',
+    '.wav', '.exe', '.dll', '.so', '.dylib', '.bin', '.o', '.a', '.lib',
+    '.elf', '.hex', '.s19', '.uf2', '.img', '.iso', '.wasm', '.pdb', '.su',
+    '.pyc', '.pyo', '.lock', '.sqlite', '.db',
 }
-_IGNORED_NAMES = {'package-lock.json', 'yarn.lock', 'pnpm-lock.yaml', 'Cargo.lock', 'poetry.lock'}
+_IGNORED_NAMES = {
+    'package-lock.json', 'yarn.lock', 'pnpm-lock.yaml', 'Cargo.lock',
+    'poetry.lock', '.gitignore', '.gitattributes', '.editorconfig', 'LICENSE',
+}
+_BUILD_NAMES = {'Kconfig', 'Makefile', 'Dockerfile', 'Jenkinsfile', 'Procfile'}
 _CAMEL_WORD = re.compile(r'[A-Z]+(?=[A-Z][a-z0-9]|$)|[A-Z][a-z0-9]*')
+_LEADING_CAMEL = re.compile(r'^[a-z][a-z0-9]*(?=[A-Z])')
 
 
-def _name_family(rel_path):
+def _name_family(rel_path, multi_dir_names=None):
     p = Path(rel_path)
     name = p.name
+    if multi_dir_names and name in multi_dir_names:
+        return f'**/{name}'
     suffixes = p.suffixes
     if len(suffixes) >= 2 and suffixes[-2] != '.d':
         role = suffixes[-2].lstrip('.')
-        if role.isalpha() and len(role) >= 3:
+        if re.fullmatch(r'[A-Za-z]+(?:-[A-Za-z]+)*', role) and len(role) >= 3:
             return f'*{suffixes[-2]}{suffixes[-1]}'
     ext = p.suffix
     stem = p.stem
@@ -93,13 +108,16 @@ def _name_family(rel_path):
     for prefix in ('test_', 'spec_'):
         if lower.startswith(prefix) and len(stem) > len(prefix):
             return f'{prefix}*{ext}'
+    if stem.startswith('use') and len(stem) > 3 and stem[3].isupper():
+        return f'use*{ext}'
     for sep in ('_', '-'):
         if sep in stem:
             tail = stem.rsplit(sep, 1)[-1]
             if tail.isalpha() and len(tail) >= 3:
                 return f'*{sep}{tail}{ext}'
-    words = _CAMEL_WORD.findall(stem)
-    if len(words) >= 2:
+    camel_tail = _LEADING_CAMEL.sub('', stem)
+    words = _CAMEL_WORD.findall(camel_tail if camel_tail != stem else stem)
+    if len(words) >= 2 or (camel_tail != stem and len(words) >= 1):
         tail = words[-1]
         if tail.isalpha() and len(tail) >= 3:
             return f'*{tail}{ext}'
@@ -143,8 +161,12 @@ class Coverage:
                     continue
                 name = path.relative_to(root).as_posix()
                 self._scanned.add(name)
+                raw_head = path.read_bytes()[:8192]
+                if b'\x00' in raw_head:
+                    self._flag(f'source:{name}', 'Binary file')
+                    continue
                 found = False
-                with path.open(encoding='utf-8-sig') as lines:
+                with path.open(encoding='utf-8-sig', errors='replace') as lines:
                     for number, line in enumerate(lines, 1):
                         if match.search(line):
                             self._flag(f'source:{name}:{number}', line.strip())
@@ -165,6 +187,7 @@ class Coverage:
 
     def _refresh(self):
         page_anchors = {}
+        active_map = {}
         if self._docs:
             for path in self._docs.rglob('*.md'):
                 if not path.is_file() or not path.resolve().is_relative_to(self._docs):
@@ -172,9 +195,26 @@ class Coverage:
                 name = path.relative_to(self._docs).as_posix()
                 content = path.read_text(encoding='utf-8-sig')
                 page_anchors[name] = _heading_anchors(content)
+                fence = None
                 for number, line in enumerate(content.splitlines(), 1):
+                    fence_match = _FENCE.match(line)
+                    if fence_match:
+                        marker = fence_match.group(1)
+                        rest = line[fence_match.end():].strip()
+                        if fence is None:
+                            fence = (marker[0], len(marker))
+                        elif fence[0] == marker[0] and len(marker) >= fence[1] and not rest:
+                            fence = None
+                        continue
+                    if fence is not None:
+                        continue
                     if _GAP.search(line) or _TEST_COUNT_SUMMARY.search(line):
-                        self._flag(f'map:{name}:{number}', line.strip())
+                        active_map[f'map:{name}:{number}'] = line.strip()
+            for loc in [k for k in self._findings if k.startswith('map:') and k not in active_map]:
+                self._findings.pop(loc, None)
+                self._decisions.pop(loc, None)
+            for loc, text in active_map.items():
+                self._flag(loc, text)
             for key, item in self._items.items():
                 if 'claim' not in item:
                     continue
@@ -190,7 +230,7 @@ class Coverage:
         import os
 
         source_files = []
-        scanned_exts = {Path(p).suffix for p in self._scanned if Path(p).suffix}
+        scanned_exts = {Path(p).suffix.lower() for p in self._scanned if Path(p).suffix}
         docs_rel = None
         same_root = self._docs == self._source
         if self._docs and self._docs.is_relative_to(self._source) and not same_root:
@@ -199,8 +239,13 @@ class Coverage:
         for dirpath, dirnames, filenames in os.walk(self._source):
             rel_dir = Path(dirpath).relative_to(self._source).as_posix()
             kept_dirs = []
+            has_csproj = any(f.endswith(('.csproj', '.fsproj', '.vbproj', '.sln')) for f in filenames)
             for d in sorted(dirnames):
                 if d in _IGNORED_DIRS or (d.startswith('.') and d != '.github'):
+                    continue
+                if d == 'bin' and (has_csproj or (Path(dirpath) / 'bin' / 'Debug').is_dir() or (Path(dirpath) / 'bin' / 'Release').is_dir()):
+                    continue
+                if Path(dirpath).name == 'bin' and d in _DOTNET_BIN_SUBDIRS:
                     continue
                 child_rel = d if rel_dir == '.' else f'{rel_dir}/{d}'
                 if docs_rel and (child_rel == docs_rel or child_rel.startswith(docs_rel + '/')):
@@ -221,21 +266,46 @@ class Coverage:
                 source_files.append(rel)
 
         active = {}
-        families = {}
+        name_dirs = {}
         for rel in source_files:
-            fam = _name_family(rel)
+            name_dirs.setdefault(Path(rel).name, set()).add(Path(rel).parent.as_posix())
+        multi_dir_names = {name for name, dirs in name_dirs.items() if len(dirs) >= 2}
+
+        families = {}
+        ext_files = {}
+        build_files = {}
+        for rel in source_files:
+            fam = _name_family(rel, multi_dir_names)
             if fam:
                 families.setdefault(fam, []).append(rel)
+            ext = Path(rel).suffix.lower()
+            if ext:
+                ext_files.setdefault(ext, []).append(rel)
+            elif Path(rel).name in _BUILD_NAMES:
+                build_files.setdefault(Path(rel).name, []).append(rel)
+
         for fam, files in sorted(families.items()):
             unscanned = [f for f in files if f not in self._scanned]
             if not unscanned:
                 continue
             matched = len(files) - len(unscanned)
             dirs = {Path(f).parent.as_posix() for f in files}
-            if matched >= 1 or (len(files) >= 3 and len(dirs) >= 2) or len(files) >= 5:
+            if matched >= 1 or (len(files) >= 3 and len(dirs) >= 2) or len(files) >= 5 or fam.startswith('**/'):
                 active[f'inventory:family:{fam}'] = (
                     f'Unscanned {fam} files ({len(unscanned)}/{len(files)}): e.g. {unscanned[0]}'
                 )
+
+        if self._scanned:
+            for ext, files in sorted(ext_files.items()):
+                if ext not in scanned_exts:
+                    active[f'inventory:ext:*{ext}'] = (
+                        f'Unscanned *{ext} files ({len(files)}): e.g. {files[0]}'
+                    )
+            for bname, files in sorted(build_files.items()):
+                if any(f not in self._scanned for f in files):
+                    active[f'inventory:build:{bname}'] = (
+                        f'Unscanned build file {bname} ({len(files)}): e.g. {files[0]}'
+                    )
 
         scanned_dirs = {'.'} if self._scanned else set()
         for rel in self._scanned:
@@ -270,11 +340,10 @@ class Coverage:
                 if parent not in scanned_dirs:
                     continue
                 sub_files = dir_files[dstr]
-                if len(sub_files) >= 2 or any(Path(f).suffix in scanned_exts for f in sub_files):
-                    flagged_roots.append(dstr)
-                    active[f'inventory:dir:{dstr}'] = (
-                        f'Unscanned directory {dstr} ({len(sub_files)} files): e.g. {sub_files[0]}'
-                    )
+                flagged_roots.append(dstr)
+                active[f'inventory:dir:{dstr}'] = (
+                    f'Unscanned directory {dstr} ({len(sub_files)} files): e.g. {sub_files[0]}'
+                )
 
         for loc in [k for k in self._findings if k.startswith('inventory:') and k not in active]:
             self._findings.pop(loc, None)
@@ -307,6 +376,71 @@ class Coverage:
         if location not in self._findings or location in self._decisions:
             raise ValueError("Expected an outstanding candidate.")
         self._decisions[location] = ('dismissed', reason)
+
+    def assign_many(self, locations, key, owner):
+        """Link multiple candidates to one capability key."""
+        for location in locations:
+            self.assign(location, key, owner)
+
+    def dismiss_many(self, locations, reason):
+        """Dismiss multiple out-of-scope or non-behavioral candidates with one reason."""
+        _text(reason)
+        for location in locations:
+            self.dismiss(location, reason)
+
+    def ingest_map(self, docs=None):
+        """Sync mapper-routing evidence into owner inventory and open claims for independent verify()."""
+        if docs is not None:
+            self.scan_map(docs)
+        if not self._docs:
+            raise ValueError("Run scan_map(docs) before ingest_map().")
+        errors = validate_map(self._docs, self._source)
+        if errors:
+            raise ValueError("Fix map validation errors before ingest_map(): " + errors[0])
+        self._refresh()
+        for path in sorted(self._docs.rglob('*.md')):
+            if not path.is_file() or not path.resolve().is_relative_to(self._docs):
+                continue
+            rel = path.relative_to(self._docs).as_posix()
+            text = path.read_text(encoding='utf-8-sig')
+            blocks = _ROUTING_BLOCK.findall(text)
+            if not blocks:
+                continue
+            data = json.loads(blocks[0])
+            page_id = data['id']
+            owner = page_id.partition(':')[0] or page_id
+            anchors = _heading_anchors(text)
+            if not anchors:
+                continue
+            anchor = sorted(anchors)[0]
+            prose = _ROUTING_BLOCK.sub('', text)
+            sources = data.get('sources', [])
+            if not sources:
+                continue
+            ev_parts = []
+            cited_locators = set()
+            for s in sources:
+                self.discover('owner', page_id, owner, f"{s['path']}:{s['locator']}")
+                ev_parts.append(f"{s['path']}:{s['locator']}")
+                cited_locators.add((s['path'], s['locator']))
+            source_paths = {s['path'] for s in sources}
+            by_file = {}
+            for loc in list(self._findings):
+                if loc.startswith('source:') and loc not in self._decisions:
+                    rest = loc[len('source:'):]
+                    fpath = rest.rsplit(':', 1)[0] if ':' in rest else rest
+                    by_file.setdefault(fpath, []).append(loc)
+            for fpath, locs in by_file.items():
+                if fpath not in source_paths:
+                    continue
+                if len(locs) == 1:
+                    self.assign(locs[0], page_id, owner)
+                    continue
+                for loc in locs:
+                    line_txt = self._findings[loc]
+                    if any(loc_str in line_txt or loc_str in prose for p, loc_str in cited_locators if p == fpath):
+                        self.assign(loc, page_id, owner)
+            self.submit(page_id, 'explained', f'{rel}#{anchor}', '; '.join(ev_parts))
 
     def discover(self, origin, key, owner, location):
         """Merge owner and independent source findings by behavior, not file."""
@@ -578,10 +712,19 @@ def validate_map(docs_root, source_root=None):
                             errors.append(f'{rel}: missing source path {src_path}')
                         elif isinstance(locator, str) and locator.strip():
                             loc = locator.strip()
-                            if not re.fullmatch(r'L?\d+(?:-L?\d+)?', loc):
-                                stem = re.split(r'[:(.\s]', loc)[0]
-                                src_text = resolved_src.read_text(encoding='utf-8-sig', errors='replace')
-                                if loc not in src_text and (not stem or stem not in src_text):
+                            src_text = resolved_src.read_text(encoding='utf-8-sig', errors='replace')
+                            line_match = re.fullmatch(r'L?(\d+)(?:-L?(\d+))?', loc)
+                            if line_match:
+                                max_line = len(src_text.splitlines()) or 1
+                                start_l = int(line_match.group(1))
+                                end_l = int(line_match.group(2) or start_l)
+                                if start_l < 1 or end_l < start_l or end_l > max_line:
+                                    errors.append(f'{rel}: locator {loc!r} out of range for {src_path}')
+                            else:
+                                head = loc.split('(', 1)[0] if not loc.startswith('(') else loc
+                                parts = [p for p in re.split(r'::|[.)\s:]+|\(\*', head) if p]
+                                leaf = parts[-1] if parts else ''
+                                if loc not in src_text and (not leaf or leaf not in src_text):
                                     errors.append(f'{rel}: locator {loc!r} not found in {src_path}')
         related = data.get('related', [])
         if not isinstance(related, list):

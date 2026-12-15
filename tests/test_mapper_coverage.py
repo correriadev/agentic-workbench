@@ -437,3 +437,82 @@ class CoverageCheck(unittest.TestCase):
                 '"documents":[{"id":"dom:rule","path":"rule.md","title":"Rule","aliases":[],"related":[]}]}'
             )
             self.assertEqual(validate_map(docs, root), [])
+
+    def test_cross_stack_inventory_families_extensions_and_bin(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src = root / 'src'
+            docs = root / 'docs'
+            docs.mkdir()
+            for d in ('apps/users', 'apps/orders', 'src/bin', 'crates/auth/src', 'crates/pay/src', 'linker', 'boards/dk'):
+                (src / d).mkdir(parents=True, exist_ok=True)
+            (src / 'apps/users/views.py').write_text('def list_users(): pass\n')
+            (src / 'apps/orders/views.py').write_text('def list_orders(): pass\n')
+            (src / 'apps/users/models.py').write_text('class User: pass\n')
+            (src / 'apps/orders/models.py').write_text('class Order: pass\n')
+            (src / 'apps/users/authController.ts').write_text('export const auth = 1;\n')
+            (src / 'apps/users/useAuth.ts').write_text('export const useAuth = () => 1;\n')
+            (src / 'src/bin/cli.rs').write_text('fn main() {}\n')
+            (src / 'crates/auth/src/lib.rs').write_text('pub fn a() {}\n')
+            (src / 'crates/pay/src/lib.rs').write_text('pub fn b() {}\n')
+            (src / 'linker/stm32.ld').write_text('MEMORY {}\n')
+            (src / 'boards/dk/dk.dts').write_text('/ {};\n')
+            (src / 'Kconfig').write_text('config FOO\n')
+
+            ledger = type(self.ledger)()
+            ledger.scan_map(docs)
+            ledger.inventory(src, {'apps/users/views.py': 'def'})
+            cands = ledger.candidates()
+            self.assertIn('inventory:family:**/views.py', cands)
+            self.assertIn('inventory:family:**/models.py', cands)
+            self.assertIn('inventory:family:**/lib.rs', cands)
+            self.assertIn('inventory:ext:*.ld', cands)
+            self.assertIn('inventory:ext:*.dts', cands)
+            self.assertIn('inventory:build:Kconfig', cands)
+            self.assertIn('inventory:dir:src', cands)
+            self.assertIn('inventory:dir:linker', cands)
+
+    def test_ingest_map_batch_helpers_fences_and_qualified_locators(self):
+        mod = runpy.run_path(str(HELPER))
+        validate_map = mod['validate_map']
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src = root / 'src'
+            docs = root / 'docs'
+            src.mkdir()
+            docs.mkdir()
+            (src / 'server.go').write_text('func (s *Server) Handle() {}\n')
+            (src / 'auth.rs').write_text('pub mod auth { pub fn login() {} }\n')
+            (docs / 'api.md').write_text(
+                '# API\n'
+                '```mapper-routing\n'
+                '{"id":"api:http","aliases":[],"sources":['
+                '{"role":"entrypoint","path":"src/server.go","locator":"(*Server).Handle"},'
+                '{"role":"enforcement","path":"src/auth.rs","locator":"crate::auth::missing"}'
+                '],"related":[]}\n'
+                '```\n\n'
+                '## Routes\n'
+                'Uses [src/server.go](src/server.go#L1) and [src/auth.rs](src/auth.rs#L1).\n'
+                '```python\n# TODO inside fence should not flag\n```\n'
+            )
+            (docs / '.graph.json').write_text(
+                '{"nodes":[{"id":"r","path":"api.md#routes"}],'
+                '"edges":[],"documents":[{"id":"api:http","path":"api.md","title":"API","aliases":[],"related":[]}]}'
+            )
+            errs = validate_map(docs, root)
+            self.assertTrue(any("locator 'crate::auth::missing' not found" in e for e in errs))
+            self.assertFalse(any('(*Server).Handle' in e for e in errs))
+
+            (docs / 'api.md').write_text(
+                (docs / 'api.md').read_text().replace('crate::auth::missing', 'crate::auth::login')
+            )
+            self.assertEqual(validate_map(docs, root), [])
+
+            ledger = type(self.ledger)()
+            ledger.scan_map(docs)
+            ledger.inventory(root, {'src/*.go': 'Handle', 'src/*.rs': 'login'})
+            ledger.ingest_map()
+            self.assertEqual(ledger.candidates(), {})
+            self.assertIn('api:http', ledger.pending())
+            ledger.verify('api:http', 'reviewer', 'verified go and rust handlers')
+            self.assertEqual(ledger.status(reader=True), 'complete')
