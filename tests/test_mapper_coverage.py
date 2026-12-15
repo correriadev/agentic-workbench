@@ -170,3 +170,270 @@ class CoverageCheck(unittest.TestCase):
             self.ledger.discover('source', 'list', 'other owner', 'view:2')
         with self.assertRaises(ValueError):
             self.ledger.status(reader=True, limit=' ')
+
+    def test_missing_section_anchor_reopens_claim(self):
+        self.scan()
+        self.ledger.submit('list', 'explained', 'catalog.md#missing-section', 'view.sql:1')
+        self.ledger.verify('list', 'reviewer', 'checked')
+        self.assertEqual(self.ledger.status(reader=True), 'continue')
+        self.assertIn('missing-section', self.ledger.pending()['list'][1])
+
+    def test_save_and_load_round_trip_and_reject_repo_paths(self):
+        self.scan()
+        self.submit()
+        self.ledger.verify('list', 'reviewer', 'verified active predicate')
+        with self.assertRaises(ValueError):
+            self.ledger.save(self.root / 'ledger.json')
+        with tempfile.TemporaryDirectory() as external:
+            ledger_file = Path(external) / 'ledger.json'
+            self.ledger.save(ledger_file)
+            restored = type(self.ledger).load(ledger_file)
+        self.assertEqual(restored.status(reader=True), 'complete')
+        self.assertEqual(restored.pending(), {})
+
+    def test_validate_map_checks_routing_graph_and_anchors(self):
+        mod = runpy.run_path(str(HELPER))
+        validate_map = mod['validate_map']
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src = root / 'src'
+            docs = root / 'docs'
+            src.mkdir()
+            docs.mkdir()
+            (src / 'app.py').write_text('def run(): pass\n')
+            (docs / 'access.md').write_text(
+                '# Access\n\n'
+                '```mapper-routing\n'
+                '{"id":"accounts:access","aliases":["access"],"sources":[{"role":"entrypoint","path":"src/app.py","locator":"run"}],"related":[]}\n'
+                '```\n\n'
+                '## Rules\nValidates caller in [src/app.py](src/app.py#L1).\n'
+            )
+            (docs / '.graph.json').write_text(
+                '{"nodes":[{"id":"n1","path":"access.md#rules"}],'
+                '"edges":[],'
+                '"documents":[{"id":"accounts:access","path":"access.md","title":"Access","aliases":["access"],"related":[]}]}'
+            )
+            self.assertEqual(validate_map(docs, root), [])
+
+            (docs / '.graph.json').write_text(
+                '{"nodes":[{"id":"n1","path":"access.md#missing"}],'
+                '"edges":[{"source":"n1","target":"n2","relation":"bad"}],'
+                '"documents":[{"id":"accounts:access","path":"wrong.md","title":"Access","aliases":["z","a"],"related":[]}]}'
+            )
+            errors = validate_map(docs, root)
+            self.assertTrue(any('missing anchor #missing' in e for e in errors))
+            self.assertTrue(any('edge endpoint missing' in e for e in errors))
+            self.assertTrue(any('invalid edge relation' in e for e in errors))
+            self.assertTrue(any('aliases not sorted' in e for e in errors))
+            self.assertTrue(any('wrong.md' in e for e in errors))
+
+    def test_deleting_heading_reopens_complete_claim_and_ignores_code_fences(self):
+        self.scan()
+        self.page.write_text('# Visibility\n```python\n# Fake Heading\n```\n## Rules\n## Rules\n')
+        self.ledger.submit('list', 'explained', 'catalog.md#rules-1', 'view.sql:1')
+        self.ledger.verify('list', 'reviewer', 'verified duplicate heading')
+        self.assertEqual(self.ledger.status(reader=True), 'complete')
+        self.page.write_text('# Visibility\n```python\n## Rules\n## Rules\n```\n')
+        self.assertEqual(self.ledger.status(reader=True), 'continue')
+        self.assertIn('rules-1', self.ledger.pending()['list'][1])
+
+    def test_save_and_load_reject_symlinks_and_corrupt_payloads(self):
+        self.scan()
+        self.submit()
+        self.ledger.verify('list', 'reviewer', 'verified active predicate')
+        with tempfile.TemporaryDirectory() as external:
+            outside = Path(external) / 'outside.json'
+            link = self.root / 'ledger-link.json'
+            link.symlink_to(outside)
+            with self.assertRaises(ValueError):
+                self.ledger.save(link)
+            bad = Path(external) / 'bad.json'
+            bad.write_text('{"items": {"list": {"owner": "a", "inventory": {"owner": ["x"], "source": ["y"]}, "review": ["a", "self"]}}}')
+            with self.assertRaises(ValueError):
+                type(self.ledger).load(bad)
+
+    def test_validate_map_catches_missing_graph_malformed_json_and_cli_exit(self):
+        import io
+        import contextlib
+
+        mod = runpy.run_path(str(HELPER))
+        validate_map = mod['validate_map']
+        cli_main = mod['main']
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            docs = root / 'docs'
+            docs.mkdir()
+            (docs / 'page.md').write_text(
+                '# Page\n```mapper-routing\n{"id":"p:1","sources":[{"role":"writer","path":"/abs/file.py","locator":"fn"}],"related":[{"target":"missing:id","when":"always"}]}\n```\n'
+            )
+            errors = validate_map(docs)
+            self.assertTrue(any('.graph.json: missing file' in e for e in errors))
+            self.assertTrue(any('invalid source path' in e for e in errors))
+            self.assertTrue(any('related target' in e for e in errors))
+
+            (docs / '.graph.json').write_text('[]')
+            self.assertIn('.graph.json: root must be a JSON object', validate_map(docs))
+
+            (docs / '.graph.json').write_text('{"nodes":[],"edges":[]}')
+            self.assertTrue(any('missing documents array' in e for e in validate_map(docs)))
+
+            buf = io.StringIO()
+            with contextlib.redirect_stderr(buf):
+                code = cli_main([str(docs)])
+            self.assertEqual(code, 1)
+            self.assertIn('.graph.json', buf.getvalue())
+
+            with contextlib.redirect_stderr(buf):
+                self.assertEqual(cli_main([str(root / 'nope')]), 1)
+
+    def test_cli_subprocess_snake_case_anchors_and_document_parity(self):
+        import subprocess
+        import sys
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            docs = root / 'docs'
+            docs.mkdir()
+            (docs / 'api.md').write_text(
+                '# API\n'
+                '```mapper-routing\n'
+                '{"id":"api:main","aliases":["main api"],"sources":[],"related":[]}\n'
+                '```\n\n'
+                '````markdown\n```python\n# Ignored\n```\n````\n'
+                '## `can_access_account`\n'
+            )
+            (docs / '.graph.json').write_text(
+                '{"nodes":[{"id":"n1","path":"api.md#can_access_account"}],'
+                '"edges":[],'
+                '"documents":[{"id":"api:main","path":"api.md","title":"API","aliases":["main api"],"related":[]}]}'
+            )
+            ok = subprocess.run([sys.executable, str(HELPER), str(docs)], capture_output=True, text=True)
+            self.assertEqual(ok.returncode, 0, ok.stderr)
+
+            (docs / '.graph.json').write_text(
+                '{"nodes":[{"id":"n1","path":"api.md#can_access_account"}],'
+                '"edges":[],'
+                '"documents":[{"id":"api:main","path":"api.md","title":"API","aliases":["other"],"related":[]}]}'
+            )
+            bad = subprocess.run([sys.executable, str(HELPER), str(docs)], capture_output=True, text=True)
+            self.assertEqual(bad.returncode, 1)
+            self.assertIn('do not match mapper-routing', bad.stderr)
+
+    def test_separate_docs_root_containment_and_directory_checks(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src = root / 'src'
+            docs = root / 'docs'
+            src.mkdir()
+            docs.mkdir()
+            f = src / 'a.py'
+            f.write_text('def x(): pass\n')
+            ledger = type(self.ledger)()
+            with self.assertRaises(ValueError):
+                ledger.inventory(f, {'*.py': 'def'})
+            with self.assertRaises(ValueError):
+                ledger.scan_map(f)
+            ledger.inventory(src, {'*.py': 'def'})
+            ledger.scan_map(docs)
+            with self.assertRaises(ValueError):
+                ledger.save(docs / 'ledger.json')
+
+    def test_scan_map_flags_test_count_summary_and_validate_map_checks_prose_and_locator(self):
+        mod = runpy.run_path(str(HELPER))
+        validate_map = mod['validate_map']
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src = root / 'src'
+            docs = root / 'docs'
+            src.mkdir()
+            docs.mkdir()
+            (src / 'app.py').write_text('def run(): pass\n')
+            (docs / 'api.md').write_text(
+                '# API\n'
+                '```mapper-routing\n'
+                '{"id":"api:main","aliases":[],"sources":[{"role":"entrypoint","path":"src/app.py","locator":"missing_fn"}],"related":[]}\n'
+                '```\n\n'
+                'Covered by `AppTests (4)`.\n'
+            )
+            (docs / '.graph.json').write_text(
+                '{"nodes":[],"edges":[],"documents":[{"id":"api:main","path":"api.md","title":"API","aliases":[],"related":[]}]}'
+            )
+            ledger = type(self.ledger)()
+            ledger.scan_map(docs)
+            self.assertIn('map:api.md:6', ledger.candidates())
+
+            errors = validate_map(docs, root)
+            self.assertTrue(any('not cited in page prose' in e for e in errors))
+            self.assertTrue(any("locator 'missing_fn' not found" in e for e in errors))
+
+    def test_inventory_floor_surfaces_unscanned_families_and_dirs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src = root / 'src'
+            docs = root / 'docs'
+            (src / 'a').mkdir(parents=True)
+            (src / 'b').mkdir(parents=True)
+            (src / 'other').mkdir(parents=True)
+            docs.mkdir()
+            (src / 'a' / 'CreateHandler.cs').write_text('class CreateHandler {}\n')
+            (src / 'b' / 'MissedCommandHandler.cs').write_text('class MissedCommandHandler {}\n')
+            (src / 'other' / 'worker.cs').write_text('class Worker {}\n')
+            (src / 'a' / 'ItemDto.cs').write_text('class ItemDto {}\n')
+            (src / 'b' / 'OrderDto.cs').write_text('class OrderDto {}\n')
+            (src / 'other' / 'UserDto.cs').write_text('class UserDto {}\n')
+
+            ledger = type(self.ledger)()
+            ledger.scan_map(docs)
+            ledger.inventory(src, {'a/*Handler.cs': 'class'})
+            cands = ledger.candidates()
+            self.assertIn('inventory:family:*Handler.cs', cands)
+            self.assertIn('inventory:family:*Dto.cs', cands)
+            self.assertIn('inventory:dir:other', cands)
+            with self.assertRaises(ValueError):
+                ledger.assign('inventory:family:*Handler.cs', 'h', 'mod')
+            ledger.dismiss('inventory:family:*Dto.cs', 'Passive DTOs without behavior')
+            ledger.inventory(src, {'**/*Handler.cs': 'class', 'other/*.cs': 'class'})
+            cands2 = ledger.candidates()
+            self.assertNotIn('inventory:family:*Handler.cs', cands2)
+            self.assertNotIn('inventory:dir:other', cands2)
+            self.assertIn('source:b/MissedCommandHandler.cs:1', cands2)
+
+    def test_validate_map_enforces_verified_by_for_test_sources(self):
+        mod = runpy.run_path(str(HELPER))
+        validate_map = mod['validate_map']
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src = root / 'src'
+            docs = root / 'docs'
+            src.mkdir()
+            docs.mkdir()
+            (src / 'rule_tests.py').write_text('def test_ok(): assert True\n')
+            (docs / 'rule.md').write_text(
+                '# Rule\n'
+                '```mapper-routing\n'
+                '{"id":"dom:rule","aliases":[],"sources":[{"role":"test","path":"src/rule_tests.py","locator":"test_ok"}],"related":[]}\n'
+                '```\n\n'
+                '## Guard\nEnforces rule.\n\n'
+                '## Verification\nChecked in [src/rule_tests.py](src/rule_tests.py#L1).\n'
+            )
+            (docs / '.graph.json').write_text(
+                '{"nodes":[{"id":"g","path":"rule.md#guard"},{"id":"v","path":"rule.md#verification"}],'
+                '"edges":[],"documents":[{"id":"dom:rule","path":"rule.md","title":"Rule","aliases":[],"related":[]}]}'
+            )
+            self.assertTrue(any('without any verified_by edge' in e for e in validate_map(docs, root)))
+
+            (docs / '.graph.json').write_text(
+                '{"nodes":[{"id":"g","path":"rule.md#guard"},{"id":"v","path":"rule.md#guard"}],'
+                '"edges":[{"source":"g","target":"v","relation":"verified_by","condition":""}],'
+                '"documents":[{"id":"dom:rule","path":"rule.md","title":"Rule","aliases":[],"related":[]}]}'
+            )
+            errs = validate_map(docs, root)
+            self.assertTrue(any('requires condition' in e for e in errs))
+            self.assertTrue(any('identical path#anchor' in e for e in errs))
+
+            (docs / '.graph.json').write_text(
+                '{"nodes":[{"id":"g","path":"rule.md#guard"},{"id":"v","path":"rule.md#verification"}],'
+                '"edges":[{"source":"g","target":"v","relation":"verified_by","condition":"test_ok asserts rule"}],'
+                '"documents":[{"id":"dom:rule","path":"rule.md","title":"Rule","aliases":[],"related":[]}]}'
+            )
+            self.assertEqual(validate_map(docs, root), [])

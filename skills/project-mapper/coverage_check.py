@@ -1,5 +1,6 @@
-"""Read candidates from one pinned scope. Keep all reconciliation state in memory."""
+"""Read candidates from one pinned scope. Keep reconciliation state in memory or an external temp file."""
 
+import json
 from pathlib import Path
 import re
 
@@ -8,6 +9,101 @@ _GAP = re.compile(
     r"\b(pending|uninspected|untraced|unresolved|unverified|unmapped|"
     r"remain[s]? open|not (?:yet )?(?:inspected|traced|established|verified)|"
     r"have not been traced|TODO|FIXME)\b", re.I)
+_TEST_COUNT_SUMMARY = re.compile(r"\b[A-Za-z_]\w*(?:Tests?|Specs?)\b\s*\(\d+\)")
+
+_HEADING = re.compile(r"^\s{0,3}#{1,6}[ \t]+(.+?)[ \t]*#*[ \t]*$")
+_FENCE = re.compile(r"^\s{0,3}(`{3,}|~{3,})")
+_MD_LINK = re.compile(r"\[([^\]]+)\]\([^)]*\)")
+_ROUTING_BLOCK = re.compile(r"```mapper-routing[ \t]*\r?\n(.*?)\r?\n```", re.S)
+_ROLES = {"entrypoint", "enforcement", "writer", "observer", "test"}
+_RELATIONS = {
+    "requires", "governed_by", "publishes", "consumes",
+    "implemented_by", "verified_by", "contradicts", "references",
+}
+
+
+def _slugify(heading):
+    text = _MD_LINK.sub(r"\1", heading.strip())
+    text = re.sub(r"[`*~]", "", text)
+    text = re.sub(r"(?<!\w)_|_(?!\w)", "", text).lower()
+    text = re.sub(r"[^\w\s-]", "", text)
+    return text.replace(" ", "-")
+
+
+def _heading_anchors(text):
+    counts = {}
+    anchors = set()
+    fence = None
+    for line in text.splitlines():
+        fence_match = _FENCE.match(line)
+        if fence_match:
+            marker = fence_match.group(1)
+            rest = line[fence_match.end():].strip()
+            if fence is None:
+                fence = (marker[0], len(marker))
+            elif fence[0] == marker[0] and len(marker) >= fence[1] and not rest:
+                fence = None
+            continue
+        if fence is not None:
+            continue
+        match = _HEADING.match(line)
+        if not match:
+            continue
+        base = _slugify(match.group(1))
+        if not base:
+            continue
+        index = counts.get(base, 0)
+        slug = base if index == 0 else f"{base}-{index}"
+        while slug in anchors:
+            index += 1
+            slug = f"{base}-{index}"
+        anchors.add(slug)
+        counts[base] = index + 1
+    return anchors
+
+
+_IGNORED_DIRS = {
+    '.git', '.hg', '.svn', '.venv', 'venv', 'node_modules', '__pycache__',
+    '.pytest_cache', '.mypy_cache', 'bin', 'obj', 'dist', 'build', 'target',
+    '.idea', '.vs', '.next', '.workbench', '.project-mapper', '.project-agent',
+}
+_IGNORED_EXTS = {
+    '.png', '.jpg', '.jpeg', '.gif', '.svg', '.ico', '.webp', '.pdf', '.zip',
+    '.tar', '.gz', '.7z', '.woff', '.woff2', '.ttf', '.eot', '.mp4', '.mp3',
+    '.wav', '.exe', '.dll', '.so', '.dylib', '.bin', '.pyc', '.pyo', '.lock',
+    '.sqlite', '.db',
+}
+_IGNORED_NAMES = {'package-lock.json', 'yarn.lock', 'pnpm-lock.yaml', 'Cargo.lock', 'poetry.lock'}
+_CAMEL_WORD = re.compile(r'[A-Z]+(?=[A-Z][a-z0-9]|$)|[A-Z][a-z0-9]*')
+
+
+def _name_family(rel_path):
+    p = Path(rel_path)
+    name = p.name
+    suffixes = p.suffixes
+    if len(suffixes) >= 2 and suffixes[-2] != '.d':
+        role = suffixes[-2].lstrip('.')
+        if role.isalpha() and len(role) >= 3:
+            return f'*{suffixes[-2]}{suffixes[-1]}'
+    ext = p.suffix
+    stem = p.stem
+    if not ext or not stem:
+        return None
+    lower = stem.lower()
+    for prefix in ('test_', 'spec_'):
+        if lower.startswith(prefix) and len(stem) > len(prefix):
+            return f'{prefix}*{ext}'
+    for sep in ('_', '-'):
+        if sep in stem:
+            tail = stem.rsplit(sep, 1)[-1]
+            if tail.isalpha() and len(tail) >= 3:
+                return f'*{sep}{tail}{ext}'
+    words = _CAMEL_WORD.findall(stem)
+    if len(words) >= 2:
+        tail = words[-1]
+        if tail.isalpha() and len(tail) >= 3:
+            return f'*{tail}{ext}'
+    return None
 
 
 def _text(*values):
@@ -24,6 +120,7 @@ class Coverage:
         self._docs = None
         self._findings = {}
         self._decisions = {}
+        self._scanned = set()
 
     def _flag(self, location, text):
         if self._findings.get(location) != text:
@@ -33,6 +130,8 @@ class Coverage:
     def inventory(self, root, rules):
         """Add candidates from relative file globs and line patterns, independently of owner keys."""
         root = Path(root).resolve(strict=True)
+        if not root.is_dir():
+            raise ValueError(f"Expected a directory: {root}")
         if self._source not in (None, root):
             raise ValueError("Start a new ledger for a different source snapshot.")
         for pattern, expression in rules.items():
@@ -43,6 +142,7 @@ class Coverage:
                 if not path.is_file() or not path.resolve().is_relative_to(root):
                     continue
                 name = path.relative_to(root).as_posix()
+                self._scanned.add(name)
                 found = False
                 with path.open(encoding='utf-8-sig') as lines:
                     for number, line in enumerate(lines, 1):
@@ -56,25 +156,131 @@ class Coverage:
     def scan_map(self, root):
         """Surface possible gaps for review, including limitations that may be legitimate."""
         root = Path(root).resolve(strict=True)
+        if not root.is_dir():
+            raise ValueError(f"Expected a directory: {root}")
         if self._docs not in (None, root):
             raise ValueError("Use one working map throughout the run.")
         self._docs = root
         self._refresh()
 
     def _refresh(self):
-        pages = set()
+        page_anchors = {}
         if self._docs:
             for path in self._docs.rglob('*.md'):
                 if not path.is_file() or not path.resolve().is_relative_to(self._docs):
                     continue
                 name = path.relative_to(self._docs).as_posix()
-                pages.add(name)
-                for number, line in enumerate(path.read_text(encoding='utf-8-sig').splitlines(), 1):
-                    if _GAP.search(line):
+                content = path.read_text(encoding='utf-8-sig')
+                page_anchors[name] = _heading_anchors(content)
+                for number, line in enumerate(content.splitlines(), 1):
+                    if _GAP.search(line) or _TEST_COUNT_SUMMARY.search(line):
                         self._flag(f'map:{name}:{number}', line.strip())
             for key, item in self._items.items():
-                if 'claim' in item and item['claim'][1].partition('#')[0] not in pages:
+                if 'claim' not in item:
+                    continue
+                page, _, section = item['claim'][1].partition('#')
+                if page not in page_anchors:
                     self.reopen(key, 'Restore missing owning page ' + item['claim'][1])
+                elif section and section not in page_anchors[page]:
+                    self.reopen(key, 'Restore missing section anchor ' + item['claim'][1])
+        if self._source:
+            self._audit_source_tree()
+
+    def _audit_source_tree(self):
+        import os
+
+        source_files = []
+        scanned_exts = {Path(p).suffix for p in self._scanned if Path(p).suffix}
+        docs_rel = None
+        same_root = self._docs == self._source
+        if self._docs and self._docs.is_relative_to(self._source) and not same_root:
+            docs_rel = self._docs.relative_to(self._source).as_posix()
+
+        for dirpath, dirnames, filenames in os.walk(self._source):
+            rel_dir = Path(dirpath).relative_to(self._source).as_posix()
+            kept_dirs = []
+            for d in sorted(dirnames):
+                if d in _IGNORED_DIRS or (d.startswith('.') and d != '.github'):
+                    continue
+                child_rel = d if rel_dir == '.' else f'{rel_dir}/{d}'
+                if docs_rel and (child_rel == docs_rel or child_rel.startswith(docs_rel + '/')):
+                    continue
+                kept_dirs.append(d)
+            dirnames[:] = kept_dirs
+            for fname in sorted(filenames):
+                if fname in _IGNORED_NAMES:
+                    continue
+                if same_root and (fname == '.graph.json' or fname.endswith('.md')):
+                    continue
+                if Path(fname).suffix.lower() in _IGNORED_EXTS:
+                    continue
+                fpath = Path(dirpath) / fname
+                if not fpath.is_file() or not fpath.resolve().is_relative_to(self._source):
+                    continue
+                rel = fname if rel_dir == '.' else f'{rel_dir}/{fname}'
+                source_files.append(rel)
+
+        active = {}
+        families = {}
+        for rel in source_files:
+            fam = _name_family(rel)
+            if fam:
+                families.setdefault(fam, []).append(rel)
+        for fam, files in sorted(families.items()):
+            unscanned = [f for f in files if f not in self._scanned]
+            if not unscanned:
+                continue
+            matched = len(files) - len(unscanned)
+            dirs = {Path(f).parent.as_posix() for f in files}
+            if matched >= 1 or (len(files) >= 3 and len(dirs) >= 2) or len(files) >= 5:
+                active[f'inventory:family:{fam}'] = (
+                    f'Unscanned {fam} files ({len(unscanned)}/{len(files)}): e.g. {unscanned[0]}'
+                )
+
+        scanned_dirs = {'.'} if self._scanned else set()
+        for rel in self._scanned:
+            cur = Path(rel).parent
+            while True:
+                scanned_dirs.add(cur.as_posix())
+                if cur.as_posix() == '.':
+                    break
+                cur = cur.parent
+
+        if not self._scanned and source_files:
+            active['inventory:dir:.'] = f'No source files scanned ({len(source_files)} files in tree)'
+        elif self._scanned:
+            dir_files = {}
+            for rel in source_files:
+                if rel in self._scanned:
+                    continue
+                cur = Path(rel).parent
+                while True:
+                    dstr = cur.as_posix()
+                    dir_files.setdefault(dstr, []).append(rel)
+                    if dstr == '.':
+                        break
+                    cur = cur.parent
+            flagged_roots = []
+            for dstr in sorted(dir_files):
+                if dstr == '.' or dstr in scanned_dirs:
+                    continue
+                if any(dstr.startswith(r + '/') for r in flagged_roots):
+                    continue
+                parent = Path(dstr).parent.as_posix()
+                if parent not in scanned_dirs:
+                    continue
+                sub_files = dir_files[dstr]
+                if len(sub_files) >= 2 or any(Path(f).suffix in scanned_exts for f in sub_files):
+                    flagged_roots.append(dstr)
+                    active[f'inventory:dir:{dstr}'] = (
+                        f'Unscanned directory {dstr} ({len(sub_files)} files): e.g. {sub_files[0]}'
+                    )
+
+        for loc in [k for k in self._findings if k.startswith('inventory:') and k not in active]:
+            self._findings.pop(loc, None)
+            self._decisions.pop(loc, None)
+        for loc, text in active.items():
+            self._flag(loc, text)
 
     def candidates(self):
         """Unmatched findings survive edits until explicitly assigned or explained."""
@@ -83,6 +289,8 @@ class Coverage:
 
     def assign(self, location, key, owner):
         """Link a candidate to a behavior. A map omission needs a fresh answer."""
+        if location.startswith('inventory:'):
+            raise ValueError("Expand inventory(root, rules) to scan or dismiss() out-of-scope inventory leads.")
         text = self._findings[location]
         if location.startswith('source:'):
             self.discover('source', key, owner, location[len('source:'):])
@@ -143,6 +351,7 @@ class Coverage:
 
     def pending(self):
         """Return outstanding assignments without exposing mutable ledger state."""
+        self._refresh()
         return {key: (item['owner'], '\n'.join(item.get('next', ())) or self._next(item),
                       sorted(set.union(*item['inventory'].values())))
                 for key, item in self._items.items()
@@ -168,3 +377,396 @@ class Coverage:
             return 'continue'
         _text(limit)
         return 'partial'
+
+    def save(self, path):
+        """Persist temporary ledger state outside the pinned source and working map."""
+        raw = Path(path)
+        for candidate in (raw.absolute(), raw.parent.resolve() / raw.name, raw.resolve()):
+            for root in (self._source, self._docs):
+                if root and candidate.is_relative_to(root):
+                    raise ValueError("Keep temporary ledger outside the source and map.")
+        target = raw.resolve()
+        items = {}
+        for key, item in self._items.items():
+            entry = {
+                'owner': item['owner'],
+                'inventory': {k: sorted(v) for k, v in item['inventory'].items()},
+            }
+            if item.get('linked'):
+                entry['linked'] = True
+            if 'claim' in item:
+                entry['claim'] = list(item['claim'])
+            if 'review' in item:
+                entry['review'] = list(item['review'])
+            if 'next' in item:
+                entry['next'] = list(item['next'])
+            items[key] = entry
+        payload = {
+            'source': str(self._source) if self._source else None,
+            'docs': str(self._docs) if self._docs else None,
+            'findings': self._findings,
+            'decisions': {k: list(v) for k, v in self._decisions.items()},
+            'scanned': sorted(self._scanned),
+            'items': items,
+        }
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(json.dumps(payload, indent=2), encoding='utf-8')
+
+    @classmethod
+    def load(cls, path):
+        """Restore a temporary ledger saved by save()."""
+        raw = Path(path)
+        payload = json.loads(raw.read_text(encoding='utf-8'))
+        if not isinstance(payload, dict):
+            raise ValueError("Invalid ledger payload.")
+        ledger = cls()
+        for attr, key in (('_source', 'source'), ('_docs', 'docs')):
+            val = payload.get(key)
+            if val is not None:
+                if not isinstance(val, str) or not val.strip():
+                    raise ValueError(f"Invalid {key} path in ledger.")
+                resolved = Path(val).resolve(strict=True)
+                if not resolved.is_dir():
+                    raise ValueError(f"Ledger {key} is not a directory.")
+                setattr(ledger, attr, resolved)
+        for check_path in (raw.absolute(), raw.parent.resolve() / raw.name, raw.resolve()):
+            for root in (ledger._source, ledger._docs):
+                if root and check_path.is_relative_to(root):
+                    raise ValueError("Keep temporary ledger outside the source and map.")
+        findings = payload.get('findings', {})
+        decisions = payload.get('decisions', {})
+        items = payload.get('items', {})
+        if not isinstance(findings, dict) or not isinstance(decisions, dict) or not isinstance(items, dict):
+            raise ValueError("Invalid ledger collections.")
+        ledger._findings = {str(k): str(v) for k, v in findings.items()}
+        scanned = payload.get('scanned', [])
+        if not isinstance(scanned, list) or any(not isinstance(s, str) or not s.strip() for s in scanned):
+            raise ValueError("Invalid ledger scanned list.")
+        ledger._scanned = set(scanned)
+        for k, v in decisions.items():
+            if not isinstance(v, list) or len(v) != 2 or not all(isinstance(x, str) for x in v):
+                raise ValueError("Invalid ledger decision entry.")
+            ledger._decisions[k] = tuple(v)
+        for key, item in items.items():
+            if not isinstance(item, dict) or not isinstance(item.get('owner'), str):
+                raise ValueError("Invalid ledger item.")
+            inv = item.get('inventory')
+            if not isinstance(inv, dict) or any(
+                k not in ('owner', 'source') or not isinstance(v, list)
+                or any(not isinstance(loc, str) or not loc.strip() for loc in v)
+                for k, v in inv.items()
+            ):
+                raise ValueError("Invalid ledger inventory.")
+            restored = {
+                'owner': item['owner'],
+                'inventory': {k: set(v) for k, v in inv.items()},
+            }
+            if item.get('linked'):
+                restored['linked'] = True
+            if 'claim' in item:
+                claim = item['claim']
+                c_page, _, c_sec = claim[1].partition('#')
+                if (not isinstance(claim, list) or len(claim) != 3
+                        or claim[0] not in ('explained', 'shared', 'boundary')
+                        or not all(isinstance(x, str) and x.strip() for x in claim)
+                        or not c_page.strip() or not c_sec.strip()):
+                    raise ValueError("Invalid ledger claim.")
+                restored['claim'] = tuple(claim)
+            if 'review' in item:
+                review = item['review']
+                if (not isinstance(review, list) or len(review) != 2
+                        or not all(isinstance(x, str) and x.strip() for x in review)
+                        or review[0].strip() == item['owner'].strip()
+                        or 'claim' not in restored or len(restored['inventory']) != 2):
+                    raise ValueError("Invalid ledger review.")
+                restored['review'] = tuple(review)
+            if 'next' in item:
+                nxt = item['next']
+                if not isinstance(nxt, list) or any(not isinstance(x, str) for x in nxt):
+                    raise ValueError("Invalid ledger next queue.")
+                restored['next'] = dict.fromkeys(nxt)
+            ledger._items[key] = restored
+        return ledger
+
+
+def _is_clean_rel(rel_path):
+    if not isinstance(rel_path, str) or not rel_path.strip() or '\\' in rel_path:
+        return False
+    p = Path(rel_path)
+    return not p.is_absolute() and '..' not in p.parts
+
+
+def _resolve_in(root, rel_path):
+    if not _is_clean_rel(rel_path):
+        return None
+    candidate = (root / rel_path).resolve()
+    if not candidate.is_relative_to(root) or not candidate.is_file():
+        return None
+    return candidate
+
+
+def validate_map(docs_root, source_root=None):
+    """Validate mapper-routing blocks, .graph.json structure, and #section anchors."""
+    docs = Path(docs_root).resolve(strict=True)
+    if not docs.is_dir():
+        raise ValueError(f'Not a directory: {docs_root}')
+    source = Path(source_root).resolve(strict=True) if source_root is not None else None
+    if source is not None and not source.is_dir():
+        raise ValueError(f'Not a directory: {source_root}')
+    errors = []
+    page_anchors = {}
+    routing_pages = {}
+    routing_meta = {}
+    pages_with_test_sources = {}
+    pending_related = []
+
+    for path in sorted(docs.rglob('*.md')):
+        if not path.is_file() or not path.resolve().is_relative_to(docs):
+            continue
+        rel = path.relative_to(docs).as_posix()
+        text = path.read_text(encoding='utf-8-sig')
+        page_anchors[rel] = _heading_anchors(text)
+        blocks = _ROUTING_BLOCK.findall(text)
+        if len(blocks) > 1:
+            errors.append(f'{rel}: multiple mapper-routing blocks')
+        if not blocks:
+            continue
+        try:
+            data = json.loads(blocks[0])
+        except json.JSONDecodeError as exc:
+            errors.append(f'{rel}: invalid mapper-routing JSON ({exc.msg})')
+            continue
+        if not isinstance(data, dict):
+            errors.append(f'{rel}: mapper-routing must be a JSON object')
+            continue
+        page_id = data.get('id')
+        if not isinstance(page_id, str) or not page_id.strip():
+            errors.append(f'{rel}: mapper-routing missing id')
+        elif page_id in routing_pages:
+            errors.append(f'{rel}: duplicate mapper-routing id {page_id}')
+        else:
+            routing_pages[page_id] = rel
+            routing_meta[page_id] = data
+        aliases = data.get('aliases', [])
+        if not isinstance(aliases, list) or any(not isinstance(a, str) or not a.strip() for a in aliases):
+            errors.append(f'{rel}: aliases must be a list of nonempty strings')
+        prose = _ROUTING_BLOCK.sub('', text)
+        sources = data.get('sources', [])
+        if not isinstance(sources, list):
+            errors.append(f'{rel}: sources must be a list')
+        else:
+            for entry in sources:
+                if not isinstance(entry, dict):
+                    errors.append(f'{rel}: source entry must be an object')
+                    continue
+                if entry.get('role') not in _ROLES:
+                    errors.append(f'{rel}: invalid source role {entry.get("role")!r}')
+                src_path = entry.get('path')
+                locator = entry.get('locator')
+                if not isinstance(locator, str) or not locator.strip():
+                    errors.append(f'{rel}: source entry missing locator')
+                if not _is_clean_rel(src_path):
+                    errors.append(f'{rel}: invalid source path {src_path!r}')
+                else:
+                    if entry.get('role') == 'test':
+                        pages_with_test_sources.setdefault(rel, []).append(src_path)
+                    if src_path not in prose:
+                        errors.append(f'{rel}: source path {src_path} not cited in page prose')
+                    if source is not None:
+                        resolved_src = _resolve_in(source, src_path)
+                        if resolved_src is None:
+                            errors.append(f'{rel}: missing source path {src_path}')
+                        elif isinstance(locator, str) and locator.strip():
+                            loc = locator.strip()
+                            if not re.fullmatch(r'L?\d+(?:-L?\d+)?', loc):
+                                stem = re.split(r'[:(.\s]', loc)[0]
+                                src_text = resolved_src.read_text(encoding='utf-8-sig', errors='replace')
+                                if loc not in src_text and (not stem or stem not in src_text):
+                                    errors.append(f'{rel}: locator {loc!r} not found in {src_path}')
+        related = data.get('related', [])
+        if not isinstance(related, list):
+            errors.append(f'{rel}: related must be a list')
+        else:
+            for rel_entry in related:
+                if not isinstance(rel_entry, dict):
+                    errors.append(f'{rel}: related entry must be an object')
+                    continue
+                target = rel_entry.get('target')
+                cond = rel_entry.get('when') if 'when' in rel_entry else rel_entry.get('condition')
+                if not isinstance(target, str) or not target.strip() or not isinstance(cond, str) or not cond.strip():
+                    errors.append(f'{rel}: related entry requires target and when')
+                else:
+                    pending_related.append((rel, target))
+
+    graph_path = docs / '.graph.json'
+    node_ids = set()
+    node_paths = {}
+    node_pages = {}
+    verified_pages = set()
+    verified_targets = set()
+    if not graph_path.is_file():
+        errors.append('.graph.json: missing file')
+    else:
+        try:
+            graph = json.loads(graph_path.read_text(encoding='utf-8-sig'))
+        except json.JSONDecodeError as exc:
+            errors.append(f'.graph.json: invalid JSON ({exc.msg})')
+            graph = None
+        if graph is not None and not isinstance(graph, dict):
+            errors.append('.graph.json: root must be a JSON object')
+            graph = None
+        if graph is not None:
+            nodes = graph.get('nodes', [])
+            if not isinstance(nodes, list):
+                errors.append('.graph.json: nodes must be an array')
+                nodes = []
+            for node in nodes:
+                if not isinstance(node, dict):
+                    errors.append('.graph.json: node must be an object')
+                    continue
+                nid = node.get('id')
+                npath = node.get('path', '')
+                if not isinstance(nid, str) or not nid.strip():
+                    errors.append('.graph.json: node missing id')
+                    continue
+                if nid in node_ids:
+                    errors.append(f'.graph.json: duplicate node id {nid}')
+                node_ids.add(nid)
+                if not isinstance(npath, str) or not npath.strip():
+                    errors.append(f'.graph.json: node {nid} missing path')
+                    continue
+                node_paths[nid] = npath
+                page_part, _, anchor = npath.partition('#')
+                node_pages[nid] = page_part
+                resolved = _resolve_in(docs, page_part) or (source and _resolve_in(source, page_part))
+                if resolved is None:
+                    errors.append(f'.graph.json: node {nid} path not found: {npath}')
+                elif anchor:
+                    anchors = page_anchors.get(page_part)
+                    if anchors is None:
+                        anchors = _heading_anchors(resolved.read_text(encoding='utf-8-sig', errors='replace'))
+                    if anchor not in anchors:
+                        errors.append(f'.graph.json: node {nid} missing anchor #{anchor}')
+            edges = graph.get('edges', [])
+            if not isinstance(edges, list):
+                errors.append('.graph.json: edges must be an array')
+                edges = []
+            for edge in edges:
+                if not isinstance(edge, dict):
+                    errors.append('.graph.json: edge must be an object')
+                    continue
+                src_id = edge.get('source')
+                tgt_id = edge.get('target')
+                rel_kind = edge.get('relation')
+                if src_id not in node_ids or tgt_id not in node_ids:
+                    errors.append(f'.graph.json: edge endpoint missing ({src_id} -> {tgt_id})')
+                if rel_kind not in _RELATIONS:
+                    errors.append(f'.graph.json: invalid edge relation {rel_kind!r}')
+                if rel_kind == 'verified_by':
+                    cond = edge.get('condition') if 'condition' in edge else edge.get('when')
+                    if not isinstance(cond, str) or not cond.strip():
+                        errors.append(f'.graph.json: verified_by edge ({src_id} -> {tgt_id}) requires condition')
+                    if src_id in node_paths and tgt_id in node_paths and node_paths[src_id] == node_paths[tgt_id]:
+                        errors.append(f'.graph.json: verified_by edge ({src_id} -> {tgt_id}) cannot target identical path#anchor')
+                    if src_id in node_pages:
+                        verified_pages.add(node_pages[src_id])
+                    if tgt_id in node_pages:
+                        verified_pages.add(node_pages[tgt_id])
+                        verified_targets.add(node_pages[tgt_id])
+            if 'documents' in graph:
+                docs_list = graph['documents']
+                if not isinstance(docs_list, list):
+                    errors.append('.graph.json: documents must be an array')
+                else:
+                    doc_ids = []
+                    for doc in docs_list:
+                        if not isinstance(doc, dict):
+                            errors.append('.graph.json: document entry must be an object')
+                            continue
+                        did = doc.get('id')
+                        dpath = doc.get('path')
+                        dtitle = doc.get('title')
+                        if not isinstance(did, str) or not did.strip():
+                            errors.append('.graph.json: document missing id')
+                            continue
+                        if did in doc_ids:
+                            errors.append(f'.graph.json: duplicate document id {did!r}')
+                        doc_ids.append(did)
+                        if not isinstance(dtitle, str) or not dtitle.strip():
+                            errors.append(f'.graph.json: document {did!r} missing title')
+                        if did not in routing_pages:
+                            errors.append(f'.graph.json: document {did!r} has no mapper-routing page')
+                        elif routing_pages[did] != dpath:
+                            errors.append(f'.graph.json: document {did!r} path {dpath!r} != {routing_pages[did]!r}')
+                        aliases = doc.get('aliases', [])
+                        if not isinstance(aliases, list) or any(not isinstance(a, str) or not a.strip() for a in aliases):
+                            errors.append(f'.graph.json: document {did!r} aliases must be nonempty strings')
+                        elif aliases != sorted(aliases):
+                            errors.append(f'.graph.json: document {did!r} aliases not sorted')
+                        elif did in routing_meta and aliases != sorted(routing_meta[did].get('aliases', [])):
+                            errors.append(f'.graph.json: document {did!r} aliases do not match mapper-routing')
+                        rel_list = doc.get('related', [])
+                        if not isinstance(rel_list, list) or any(not isinstance(r, dict) for r in rel_list):
+                            errors.append(f'.graph.json: document {did!r} related must be objects')
+                        else:
+                            rel_keys = []
+                            bad_rel = False
+                            for r in rel_list:
+                                t = r.get('target')
+                                c = r.get('when') if 'when' in r else r.get('condition')
+                                if not isinstance(t, str) or not t.strip() or not isinstance(c, str) or not c.strip():
+                                    errors.append(f'.graph.json: document {did!r} related entry requires nonempty target and when')
+                                    bad_rel = True
+                                    break
+                                if t not in routing_pages:
+                                    errors.append(f'.graph.json: document {did!r} related target {t!r} not found')
+                                rel_keys.append((t, c))
+                            if not bad_rel:
+                                if rel_keys != sorted(rel_keys):
+                                    errors.append(f'.graph.json: document {did!r} related entries not sorted')
+                                elif did in routing_meta:
+                                    page_rels = sorted(
+                                        (r['target'], r.get('when') if 'when' in r else r.get('condition', ''))
+                                        for r in routing_meta[did].get('related', [])
+                                        if isinstance(r, dict) and isinstance(r.get('target'), str)
+                                    )
+                                    if rel_keys != page_rels:
+                                        errors.append(f'.graph.json: document {did!r} related entries do not match mapper-routing')
+                    if doc_ids != sorted(doc_ids):
+                        errors.append('.graph.json: documents must be sorted by id')
+                    for missing_id in sorted(set(routing_pages) - set(doc_ids)):
+                        errors.append(f'.graph.json: documents missing mapper-routing page {missing_id!r}')
+            elif routing_pages:
+                errors.append('.graph.json: missing documents array for mapper-routing pages')
+
+    for rel, target in pending_related:
+        if target not in routing_pages:
+            errors.append(f'{rel}: related target {target!r} not found')
+
+    for rel, test_paths in sorted(pages_with_test_sources.items()):
+        if rel not in verified_pages and not any(tp in verified_targets for tp in test_paths):
+            errors.append(f'{rel}: mapper-routing declares test sources without any verified_by edge in .graph.json')
+
+    return errors
+
+
+def main(argv=None):
+    import argparse
+    import sys
+
+    parser = argparse.ArgumentParser(description='Validate Project Mapper docs and graph.')
+    parser.add_argument('docs', help='Path to docs directory')
+    parser.add_argument('--source', help='Optional target repository root for source route checks')
+    args = parser.parse_args(argv)
+    try:
+        errors = validate_map(args.docs, args.source)
+    except (OSError, ValueError) as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+    for err in errors:
+        print(err, file=sys.stderr)
+    return 1 if errors else 0
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())
