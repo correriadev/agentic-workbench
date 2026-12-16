@@ -32,7 +32,7 @@ def _path(root, relative):
 
 
 def _owner(path):
-    if path.name in {'AGENTS.md', 'CLAUDE.md'}:
+    if path.name in {'AGENTS.md', 'CLAUDE.md'} or path.parts[:2] == ('.agents', 'ops'):
         return 'orchestrator'
     if (path.as_posix() in {'README.md', 'docs/.graph.json'}
             or path.parts[0] == 'docs' and path.suffix.lower() == '.md'):

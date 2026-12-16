@@ -610,3 +610,81 @@ class CoverageCheck(unittest.TestCase):
                 st = run('status', '--ledger', str(ledger_path), '--reader-passed')
                 self.assertEqual(st.returncode, 0)
                 self.assertEqual(st.stdout.strip(), 'complete')
+
+    def test_patterns_validation_gates_and_shared_exemplar_ingest(self):
+        mod = runpy.run_path(str(HELPER))
+        validate_map = mod['validate_map']
+        sync_documents = mod['sync_documents']
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src = root / 'src'
+            docs = root / 'docs'
+            (docs / 'domains').mkdir(parents=True)
+            (docs / 'patterns').mkdir(parents=True)
+            src.mkdir()
+            (src / 'handler.py').write_text('def handle(): return 1\n')
+            (src / 'test_handler.py').write_text('def test_ok(): assert True\n')
+            (docs / 'README.md').write_text('# Map\nSee [patterns](patterns/code-patterns.md).\n')
+            (docs / '.digest.md').write_text('# Digest\nSee [patterns](patterns/code-patterns.md).\n')
+            (docs / 'domains' / 'work.md').write_text(
+                '# Work\n```mapper-routing\n'
+                '{"id":"dom:work","aliases":[],"sources":[{"role":"writer","path":"src/handler.py","locator":"handle"}],"related":[]}\n'
+                '```\n\n## Flow\nUses [src/handler.py](src/handler.py#L1).\n'
+            )
+            # Invalid pattern fixture: missing feature-wiring/testing-patterns, extra file, ungrounded/long code, no traps, no edge
+            (docs / 'patterns' / 'extra.md').write_text('# Extra\n## Do-Not-Copy Traps\nNone.\n')
+            (docs / 'patterns' / 'code-patterns.md').write_text(
+                '# Code\n```mapper-routing\n'
+                '{"id":"patterns:code","aliases":[],"sources":[{"role":"writer","path":"src/handler.py","locator":"handle"}],"related":[]}\n'
+                '```\n\n## Archetype\n```python\n' + ('x = 1\n' * 46) + '```\n'
+            )
+            sync_documents(docs)
+            errs = validate_map(docs, root, require_patterns=True)
+            self.assertTrue(any('patterns/feature-wiring.md: missing required pattern page' in e for e in errs))
+            self.assertTrue(any('unexpected pattern filename' in e for e in errs))
+            self.assertTrue(any('missing required ## Do-Not-Copy Traps' in e for e in errs))
+            self.assertTrue(any('code block exceeds 45 lines' in e for e in errs))
+            self.assertTrue(any('code block in section without #L citation' in e for e in errs))
+            self.assertTrue(any('requires at least one non-references edge' in e for e in errs))
+
+            # Fix into a valid canonical pattern set + shared exemplar ingest_map test
+            (docs / 'patterns' / 'extra.md').unlink()
+            (docs / 'patterns' / 'code-patterns.md').write_text(
+                '# Code Patterns\n```mapper-routing\n'
+                '{"id":"patterns:code","aliases":[],"sources":[{"role":"writer","path":"src/handler.py","locator":"handle"}],"related":[]}\n'
+                '```\n\n## Archetype\nExemplar [src/handler.py](src/handler.py#L1):\n```python\ndef handle(): return 1\n```\n\n'
+                '## Do-Not-Copy Traps\nNone observed within inspected scope.\n'
+            )
+            (docs / 'patterns' / 'feature-wiring.md').write_text(
+                '# Feature Wiring\n```mapper-routing\n'
+                '{"id":"patterns:wiring","aliases":[],"sources":[{"role":"entrypoint","path":"src/handler.py","locator":"handle"}],"related":[]}\n'
+                '```\n\n## Touchpoints\nRegisters [src/handler.py](src/handler.py#L1).\n\n## Do-Not-Copy Traps\nNone observed.\n'
+            )
+            (docs / 'patterns' / 'testing-patterns.md').write_text(
+                '# Testing Patterns\n```mapper-routing\n'
+                '{"id":"patterns:testing","aliases":[],"sources":[{"role":"test","path":"src/test_handler.py","locator":"test_ok"}],"related":[]}\n'
+                '```\n\n## Harness\nAsserts via [src/test_handler.py](src/test_handler.py#L1).\n\n## Do-Not-Copy Traps\nNone observed.\n'
+            )
+            (docs / '.graph.json').write_text(
+                '{"nodes":['
+                '{"id":"dom:work#flow","path":"domains/work.md#flow"},'
+                '{"id":"patterns:code#archetype","path":"patterns/code-patterns.md#archetype"},'
+                '{"id":"patterns:wiring#touchpoints","path":"patterns/feature-wiring.md#touchpoints"},'
+                '{"id":"patterns:testing#harness","path":"patterns/testing-patterns.md#harness"}'
+                '],"edges":['
+                '{"source":"patterns:code#archetype","target":"dom:work#flow","relation":"implemented_by","condition":"exemplar"},'
+                '{"source":"patterns:code#archetype","target":"patterns:wiring#touchpoints","relation":"requires","condition":"wiring"},'
+                '{"source":"patterns:code#archetype","target":"patterns:testing#harness","relation":"verified_by","condition":"test_ok"}'
+                ']}'
+            )
+            sync_documents(docs)
+            self.assertEqual(validate_map(docs, root, require_patterns=True), [])
+
+            ledger = type(self.ledger)()
+            ledger.scan_map(docs)
+            ledger.inventory(root, {'src/*.py': 'def '}, per_file=True)
+            ledger.ingest_map()
+            self.assertEqual(ledger.candidates(), {})
+            for key in list(ledger.pending()):
+                ledger.verify(key, 'reviewer', 'verified')
+            self.assertEqual(ledger.status(reader=True), 'complete')

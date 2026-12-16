@@ -37,26 +37,28 @@ Use the three bundled references for details as needed:
 5. **Config & activation overrides:** Trace env vars, flags, and build variants (`#if DEBUG`, `Kconfig`, `NEXT_PUBLIC_*`, `AddEnvironmentVariables` prefix stripping vs nested `ConnectionStrings:`/`__`) through normalization to actual consumers.
 6. **Tests as specifications:** Never summarize test suites by count alone (`FooTests (4)`, `test_calc.py (4)`) and never use bare line ranges (`Tests.cs#L8-L67`). State the formula/rule, exact test method/function name, setup literals/clocks, stimulus, exact asserted operand paths, and untested equality/boundary cases.
 7. **Distinguish authority & backtick state names:** Separate intent, implementation, tests, observation, and inference. Wrap domain state names like `` `Pending` `` in backticks so `scan-map` does not flag them as open map gaps.
+8. **Pattern synthesis & grounding (`docs/patterns/`):** Synthesize construction conventions into `docs/patterns/` (`code-patterns.md`, `feature-wiring.md`, `testing-patterns.md`, and `data-and-migrations.md` when stateful). Claim repo-wide conventions only with >= 2 independent exemplars (`#Lx-Ly`); label single-module styles as `Scoped Variant (<scope>)`. Keep distilled skeletons <= 25 lines (no invented templates), list mandatory wiring touchpoints, and end each file with `## Do-Not-Copy Traps`.
 
 ---
 
 ## 3. Map Organization & Graph Parity
 
-- Organize under `docs/` (`README.md`, `.digest.md`, `.graph.json` at root; `architecture/`, `contracts/`, `infrastructure/`, `configuration/`, `cross-cutting/`, `domains/`).
+- Organize under `docs/` (`README.md`, `.digest.md`, `.graph.json` at root; `architecture/`, `contracts/`, `infrastructure/`, `configuration/`, `cross-cutting/`, `domains/`, `patterns/`). Link `patterns/` from `README.md` and `.digest.md` (with builder-intent routes).
 - Put one `mapper-routing` JSON block after each topic page's title (`id`, `aliases`, `sources`, `related`).
 - Wire `.graph.json` `nodes` (`path#anchor`), semantic `edges` (`requires`, `governed_by`, `publishes`, `consumes`, `implemented_by`, `verified_by`, `contradicts`), and `documents` (via `sync-documents`).
-- **Every page declaring `"role": "test"` in `mapper-routing` must have at least one incident `verified_by` edge** in `.graph.json` with a nonempty `condition` and distinct source/target `path#anchor` endpoints.
+- **Every page declaring `"role": "test"` in `mapper-routing` must have at least one incident `verified_by` edge** in `.graph.json` with a nonempty `condition` and distinct source/target `path#anchor` endpoints, and every `patterns/*.md` page must have at least one non-`references` semantic edge.
+- **Optional `docs/architecture/tech-debt.md`:** Record only concrete, evidence-backed `missing_guard`, `legacy_coexistence`, `schema_drift`, or `dead_wiring` items (never `TODO`s or items already covered by `contradicts` / empty `verified_by`), using deterministic `<file-stem>:<slug>` IDs and preserving `Status: accepted` rows across re-maps.
 
 ---
 
 ## 4. 5-Step Reconciliation Loop
 
-1. **Triage inventory & map candidates:** Review `candidates --ledger <tmp> --summary`. Expand `inventory` for in-scope families/dirs/extensions; batch-dismiss out-of-scope or passive families (`dismiss --prefix ... --reason "..."`).
-2. **Sync & validate:** Run `sync-documents <docs>` and `validate <docs> --source <src>` until exit code `0`.
+1. **Triage inventory & map candidates:** Review `candidates --ledger <tmp> --summary`. Expand `inventory` for in-scope families/dirs/extensions; batch-dismiss out-of-scope, passive asset/data/fixture directories, or passive families (`dismiss --prefix ... --reason "..."`).
+2. **Sync & validate:** Run `sync-documents <docs>` and `validate <docs> --source <src> [--require-patterns]` until exit code `0`.
 3. **Ingest into ledger:** Run `ingest --ledger <tmp> --docs <docs>` (or `--draft` before `.graph.json` is complete) to sync `mapper-routing` evidence and open claims without wiping unchanged verifications.
 4. **Independent review & batched fresh-reader pass:**
    - A reviewer other than the page owner checks prose against cited source/tests and runs `verify` (or `reopen` on gaps).
-   - After coverage is clean, run **one batched fresh-reader pass** (source-excluded) across all applicable modules and boundary types (write+sibling contrast, scoped query, test assertion/boundary, config/build override, async/concurrency handoff, error mapping/internal-only op). Consolidate failures, repair together, re-validate, and retry only failed questions.
+   - After coverage is clean, run **one batched fresh-reader pass** (source-excluded) across all applicable modules and boundary types (write+sibling contrast, scoped query, test assertion/boundary, config/build override, async/concurrency handoff, error mapping/internal-only op, and new-feature construction/wiring/testing/traps). Consolidate failures, repair together, re-validate, and retry only failed questions.
 5. **Close:** Run `status --ledger <tmp> --reader-passed`. Publish **Complete within scope** only when `status` prints `complete`; otherwise pass `--no-reader --limit "<reason>"` and mark **Partial** in `.digest.md`. Delete `<tmp>`.
 
 </project_mapper>

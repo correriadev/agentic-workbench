@@ -10,6 +10,7 @@ docs/
   architecture/
     boundaries.md
     communication.md
+    tech-debt.md  (optional; omit if clean)
     decisions/
   contracts/
     inbound/
@@ -30,11 +31,16 @@ docs/
     {domain}/
       {capability}/
         lifecycle.md
+  patterns/
+    code-patterns.md
+    feature-wiring.md
+    testing-patterns.md
+    data-and-migrations.md  (omit if stateless)
 ```
 
 ## Root Files
-- **`README.md`**: Introduces owners, domain vocabulary, and entry points; indexes ambiguous topics locally.
-- **`.digest.md`**: Routes symptoms, aliases, and contract families to decisive sections; marks `Complete within scope` or `Partial` with linked open questions.
+- **`README.md`**: Introduces owners, domain vocabulary, and entry points; includes `## Implementation Patterns` linking `docs/patterns/`.
+- **`.digest.md`**: Routes symptoms, aliases, contract families, and builder intents (`## Build & Change Routing`, e.g. add endpoint/test/migration -> `patterns/*.md`) to decisive sections; marks `Complete within scope` or `Partial` with linked open questions.
 
 ## `mapper-routing` Block
 Place one fenced `mapper-routing` JSON block directly after each topic page's H1 title:
@@ -79,4 +85,23 @@ Write `.graph.json` as compact single-line JSON (no indentation/whitespace) to m
 
 - **Allowed edge `relation` values:** `requires`, `governed_by`, `publishes`, `consumes`, `implemented_by`, `verified_by`, `contradicts`, `references` (reserve `references` for navigation).
 - **`verified_by` rule:** Every page declaring `"role": "test"` in `mapper-routing` requires at least one incident `verified_by` edge with a nonempty `condition` and distinct source/target `path#anchor` endpoints.
+- **`patterns/` rules:** When `patterns/` or `domains/` exists (or `--require-patterns` is passed), require `code-patterns.md`, `feature-wiring.md`, and `testing-patterns.md` (plus optional `data-and-migrations.md` or `anti-patterns.md`). Each `patterns/*.md` page must contain `## Do-Not-Copy Traps`, >= 1 non-`references` edge in `.graph.json` (`implemented_by`, `requires`, `governed_by`, `verified_by`, `contradicts`), links from `.digest.md` and `README.md`, and fenced code blocks <= 45 lines (distilled <= 25 lines) inside cited sections (`#Lx-Ly` or `sources[].path`).
 - Validate with `python3 <skill_dir>/coverage_check.py <docs> --source <source>`.
+
+## Optional `docs/architecture/tech-debt.md`
+Omit if no concrete structural/behavioral debt is found. Use `id: "architecture:tech-debt"` in `mapper-routing` (every row must cite a concrete `src/...#Lx-Ly` or symbol locator):
+
+| ID | File / Scope | Category | Severity | Evidence | Safe Rule / Impact | Status |
+| --- | --- | --- | --- | --- | --- | --- |
+| `billing:no-idempotency` | `src/Billing.cs` | `missing_guard` | `high` | `src/Billing.cs#L40-L55` | Pass `idempotencyKey` on new/modified charge paths | `open` |
+
+- **ID:** deterministic `<file-stem>:<slug>` (shard-safe).
+- **Category:** `missing_guard` | `legacy_coexistence` | `schema_drift` | `dead_wiring`. Do **not** log `TODO`/`FIXME`s, style nits, or items already represented by `contradicts` edges or empty `verified_by`.
+- **Severity:** `high` | `medium` | `low`.
+- **Status:** `open` | `accepted` | `resolved`. Preserve `accepted` rows across re-maps so intentional legacy quirks are not re-filed.
+
+## Canonical `patterns/` Skeletons
+- **`patterns/code-patterns.md`** (`id: "patterns:code"`): `## Slice Anatomy & Placement`, `## Canonical Archetypes & Distilled Skeletons` (Write, Read, Async/Event, Scoped Variants), `## Error, Validation & State Conventions`, `## Reusable Shared Primitives`, `## Do-Not-Copy Traps`.
+- **`patterns/feature-wiring.md`** (`id: "patterns:wiring"`): `## Auto-Discovered vs Explicit Registration Matrix`, `## Touchpoint Checklists` ("When Adding X, Update Y and Z"), `## Silent Failure & Startup-Guard Traps`, `## Do-Not-Copy Traps`.
+- **`patterns/testing-patterns.md`** (`id: "patterns:testing"`): `## Test Suites, Boundaries & Runners`, `## Setup, Fixtures, Clocks & Reset Patterns`, `## Assertion & Boundary Conventions`, `## Do-Not-Copy Traps`.
+- **`patterns/data-and-migrations.md`** (`id: "patterns:data"`): `## Write vs Read Persistence & Transaction Boundaries`, `## Schema Evolution & Migration Workflow`, `## Mapping, Type & Parity Conventions`, `## Do-Not-Copy Traps`.

@@ -541,6 +541,11 @@ class Coverage:
                                 break
                     if matched:
                         self.assign(loc, page_id, owner)
+            if (rel.startswith('patterns/') or page_id.startswith('patterns:')) and (source_paths & self._scanned):
+                for p, loc_str in sorted(cited_locators):
+                    if p in self._scanned:
+                        self.discover('source', page_id, owner, f'{p}:{loc_str}')
+                        self._items[page_id]['linked'] = True
             claim_anchor = f'{rel}#{anchor}'
             claim_ev = '; '.join(ev_parts)
             item = self._items.get(page_id, {})
@@ -751,7 +756,48 @@ def _resolve_in(root, rel_path):
     return candidate
 
 
-def validate_map(docs_root, source_root=None):
+_PATTERN_FILES = {
+    'code-patterns.md', 'feature-wiring.md', 'testing-patterns.md',
+    'data-and-migrations.md', 'anti-patterns.md',
+}
+
+
+def _check_pattern_code_blocks(rel, text, src_paths):
+    errors = []
+    section_has_cite = False
+    fence = None
+    block_lines = 0
+    block_start = 0
+    block_lang = ''
+    for idx, line in enumerate(text.splitlines(), 1):
+        fm = _FENCE.match(line)
+        if fm:
+            marker = fm.group(1)
+            rest = line[fm.end():].strip()
+            if fence is None:
+                fence = (marker[0], len(marker))
+                block_lines = 0
+                block_start = idx
+                block_lang = rest
+            elif fence[0] == marker[0] and len(marker) >= fence[1] and not rest:
+                if block_lang != 'mapper-routing':
+                    if block_lines > 45:
+                        errors.append(f'{rel}:{block_start}: code block exceeds 45 lines ({block_lines})')
+                    if not section_has_cite:
+                        errors.append(f'{rel}:{block_start}: code block in section without #L citation or source path')
+                fence = None
+            continue
+        if fence is not None:
+            block_lines += 1
+            continue
+        if _HEADING.match(line):
+            section_has_cite = False
+        if re.search(r'#L\d+', line) or any(sp in line for sp in src_paths):
+            section_has_cite = True
+    return errors
+
+
+def validate_map(docs_root, source_root=None, *, require_patterns=False):
     """Validate mapper-routing blocks, .graph.json structure, and #section anchors."""
     docs = Path(docs_root).resolve(strict=True)
     if not docs.is_dir():
@@ -761,6 +807,8 @@ def validate_map(docs_root, source_root=None):
         raise ValueError(f'Not a directory: {source_root}')
     errors = []
     page_anchors = {}
+    page_texts = {}
+    page_source_paths = {}
     routing_pages = {}
     routing_meta = {}
     pages_with_test_sources = {}
@@ -771,6 +819,7 @@ def validate_map(docs_root, source_root=None):
             continue
         rel = path.relative_to(docs).as_posix()
         text = path.read_text(encoding='utf-8-sig')
+        page_texts[rel] = text
         page_anchors[rel] = _heading_anchors(text)
         blocks = _ROUTING_BLOCK.findall(text)
         if len(blocks) > 1:
@@ -814,6 +863,7 @@ def validate_map(docs_root, source_root=None):
                 if not _is_clean_rel(src_path):
                     errors.append(f'{rel}: invalid source path {src_path!r}')
                 else:
+                    page_source_paths.setdefault(rel, set()).add(src_path)
                     if entry.get('role') == 'test':
                         pages_with_test_sources.setdefault(rel, []).append(src_path)
                     if src_path not in prose:
@@ -857,6 +907,7 @@ def validate_map(docs_root, source_root=None):
     node_pages = {}
     verified_pages = set()
     verified_targets = set()
+    semantic_pages = set()
     if not graph_path.is_file():
         errors.append('.graph.json: missing file')
     else:
@@ -915,6 +966,11 @@ def validate_map(docs_root, source_root=None):
                     errors.append(f'.graph.json: edge endpoint missing ({src_id} -> {tgt_id})')
                 if rel_kind not in _RELATIONS:
                     errors.append(f'.graph.json: invalid edge relation {rel_kind!r}')
+                elif rel_kind != 'references':
+                    if src_id in node_pages:
+                        semantic_pages.add(node_pages[src_id])
+                    if tgt_id in node_pages:
+                        semantic_pages.add(node_pages[tgt_id])
                 if rel_kind == 'verified_by':
                     cond = edge.get('condition') if 'condition' in edge else edge.get('when')
                     if not isinstance(cond, str) or not cond.strip():
@@ -999,6 +1055,27 @@ def validate_map(docs_root, source_root=None):
     for rel, test_paths in sorted(pages_with_test_sources.items()):
         if rel not in verified_pages and not any(tp in verified_targets for tp in test_paths):
             errors.append(f'{rel}: mapper-routing declares test sources without any verified_by edge in .graph.json')
+
+    patterns_active = require_patterns or (docs / 'patterns').is_dir() or (docs / 'domains').is_dir()
+    if patterns_active:
+        if require_patterns or (docs / 'domains').is_dir():
+            for req in ('patterns/code-patterns.md', 'patterns/feature-wiring.md', 'patterns/testing-patterns.md'):
+                if req not in page_texts:
+                    errors.append(f'{req}: missing required pattern page')
+        pattern_pages = [r for r in sorted(page_texts) if r.startswith('patterns/')]
+        for rel in pattern_pages:
+            parts = rel.split('/')
+            if len(parts) not in (2, 3) or parts[-1] not in _PATTERN_FILES:
+                errors.append(f'{rel}: unexpected pattern filename (expected canonical 4-file set)')
+            if 'do-not-copy-traps' not in page_anchors.get(rel, set()):
+                errors.append(f'{rel}: missing required ## Do-Not-Copy Traps section')
+            errors.extend(_check_pattern_code_blocks(rel, page_texts[rel], page_source_paths.get(rel, set())))
+            if rel not in semantic_pages:
+                errors.append(f'{rel}: pattern page requires at least one non-references edge in .graph.json')
+        if pattern_pages:
+            for root_doc in ('.digest.md', 'README.md'):
+                if root_doc in page_texts and 'patterns/' not in page_texts[root_doc]:
+                    errors.append(f'{root_doc}: missing link to patterns/')
 
     return errors
 
@@ -1101,6 +1178,7 @@ def main(argv=None):
     p_val = sub.add_parser('validate', help='Validate docs and .graph.json')
     p_val.add_argument('docs')
     p_val.add_argument('--source')
+    p_val.add_argument('--require-patterns', action='store_true')
 
     p_tree = sub.add_parser('tree', help='Summarize source directories, extensions, and build files')
     p_tree.add_argument('--source', required=True)
@@ -1170,7 +1248,7 @@ def main(argv=None):
     args = parser.parse_args(raw_args)
     try:
         if args.cmd == 'validate':
-            errors = validate_map(args.docs, args.source)
+            errors = validate_map(args.docs, args.source, require_patterns=args.require_patterns)
             for err in errors:
                 print(err, file=sys.stderr)
             return 1 if errors else 0
