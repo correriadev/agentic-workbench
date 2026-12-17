@@ -10,7 +10,7 @@ Keep all generated files within strict byte budgets (`CLAUDE.md <= 512 B`, `AGEN
 # Project Agent Entry
 
 Start with `AGENTS.md` for build/test commands, proportionality rules, and repo navigation.
-Operational risk & trap data lives in `.agents/ops/risk-index.json` and `.agents/ops/tripwires.json`; architecture lives in `docs/.digest.md`.
+Operational risk & trap data lives in `docs/.ops/risk-index.json` and `docs/.ops/tripwires.json`; architecture lives in `docs/.digest.md`.
 ```
 
 ---
@@ -26,13 +26,13 @@ Operational risk & trap data lives in `.agents/ops/risk-index.json` and `.agents
 
 ## Build, Test & Verify
 - Build / test / lint: `<per-target build, typecheck & test commands>` (`docs/patterns/testing-patterns.md#test-suites-boundaries--runners`)
-- *(Optional, if `.agents/ops/check.py` exists & `python3` is available)*: `python3 .agents/ops/check.py inspect <path>` | `tripwire --root . --ops .agents/ops`
+- *(Optional, if `docs/.ops/check.py` exists & `python3` is available)*: `python3 docs/.ops/check.py inspect <path>` | `diff --root . --ops docs/.ops`
 
 ## Proportionality & Risk Signals
 - **Small / `standard`:** Edit and run targeted tests directly.
-- **High-risk (`high` tier, `untested_surface`, `doc_conflict`, async, cross-cutting):** Check `.agents/ops/risk-index.json` and `tripwires.json`; add a characterization test when uncovered (or build/smoke check for UI/rendering/hardware).
+- **High-risk (`high` tier, `untested_surface`, `doc_conflict`, async, cross-cutting):** Check `docs/.ops/risk-index.json` and `tripwires.json`; add a characterization test when uncovered (or build/smoke check for UI/rendering/hardware).
 - **Known `debt`:** Never copy it; fix only if in-path, local, and test-covered.
-- **Impossible request:** Only after `docs/.digest.md` + >=2 probes fail (never for normal bugs/tests), log `.agents/ops/impossibles/<slug>.md` (redact secrets).
+- **Impossible request:** Only after `docs/.digest.md` + >=2 probes fail (never for normal bugs/tests), log `docs/.ops/impossibles/<slug>.md` (or `.workbench/impossibles/` if read-only; redact secrets).
 
 ## Navigation
 | Intent | Primary Docs / Patterns | Optional Playbook |
@@ -50,7 +50,7 @@ Operational risk & trap data lives in `.agents/ops/risk-index.json` and `.agents
 
 ## Optional Playbooks (`<= 2560 B` each)
 
-Emit `.agents/ops/playbooks/*.md` **only** when a boundary has non-obvious, repo-specific procedures not already in `docs/patterns/*.md`. Omit `## Hard Invariants` if no proven traps exist for that boundary.
+Emit `docs/.ops/playbooks/*.md` **only** when a boundary has non-obvious, repo-specific procedures not already in `docs/patterns/*.md`. Omit `## Hard Invariants` if no proven traps exist for that boundary.
 
 ### `add-slice.md`
 ```markdown
@@ -69,7 +69,7 @@ Emit `.agents/ops/playbooks/*.md` **only** when a boundary has non-obvious, repo
 # Playbook: Fix Bug
 
 ## Start Here
-- Check advisory `gate` in `.agents/ops/risk-index.json`: add a characterization test alongside fixes when `untested_surface`, and reconcile docs/code when `doc_conflict`.
+- Check advisory `gate` in `docs/.ops/risk-index.json`: add a characterization test alongside fixes when `untested_surface`, and reconcile docs/code when `doc_conflict`.
 - Check sibling operations for intentional asymmetry: `docs/patterns/code-patterns.md#do-not-copy-traps`
 
 ## Hard Invariants
@@ -92,7 +92,7 @@ Emit `.agents/ops/playbooks/*.md` **only** when a boundary has non-obvious, repo
 # Playbook: Refactor Shared
 
 ## Start Here
-- Inspect `fan_in` and `verified_by` in `.agents/ops/risk-index.json` before changing shared symbols.
+- Inspect `fan_in` and `verified_by` in `docs/.ops/risk-index.json` before changing shared symbols.
 - Prefer existing shared primitives over parallel helpers: `docs/patterns/code-patterns.md#reusable-shared-primitives`
 ```
 
@@ -101,7 +101,7 @@ Emit `.agents/ops/playbooks/*.md` **only** when a boundary has non-obvious, repo
 # Playbook: Debug Async
 
 ## Start Here
-- Trace `async_peers` (`publishes`/`consumes`) in `.agents/ops/risk-index.json` before altering message payloads.
+- Trace `async_peers` (`publishes`/`consumes`) in `docs/.ops/risk-index.json` before altering message payloads.
 - Messaging architecture and retry flow: `docs/architecture/communication.md`
 
 ## Hard Invariants
@@ -121,7 +121,7 @@ Emit `.agents/ops/playbooks/*.md` **only** when a boundary has non-obvious, repo
 
 ---
 
-## Impossible Requests (`.agents/ops/impossibles/<slug>.md`, `<= 2048 B`)
+## Impossible Requests (`docs/.ops/impossibles/<slug>.md`, `<= 2048 B`)
 
 ```markdown
 # Impossible: <short title>

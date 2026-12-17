@@ -29,7 +29,7 @@ class AgentOpsTests(unittest.TestCase):
         self.docs = self.root / "docs"
         self.patterns = self.docs / "patterns"
         self.src = self.root / "src"
-        self.ops = self.root / ".agents" / "ops"
+        self.ops = self.docs / ".ops"
         self.patterns.mkdir(parents=True)
         self.src.mkdir(parents=True)
 
@@ -148,7 +148,7 @@ class AgentOpsTests(unittest.TestCase):
             "<!-- human-rules:start -->\n"
             "- MUST DO: Team rule without receipt is exempted here\n"
             "<!-- human-rules:end -->\n\n"
-            "- MUST DO: Check risk gate before editing [ev: .agents/ops/risk-index.json]\n"
+            "- MUST DO: Check risk gate before editing [ev: docs/.ops/risk-index.json]\n"
             "- SHOULD DO: Follow shared primitives without receipt tax\n\n"
             "| Intent | Playbook | Primary Docs |\n"
             "| --- | --- | --- |\n"
@@ -177,12 +177,14 @@ class AgentOpsTests(unittest.TestCase):
         self.assertEqual(res.returncode, 0, res.stderr)
 
         risk = json.loads((self.ops / "risk-index.json").read_text(encoding="utf-8"))
+        self.assertEqual(risk["version"], 2)
         files = risk["files"]
+        nodes = risk["nodes"]
         self.assertEqual(files["src/orders.py"]["gate"], "doc_conflict")
         self.assertEqual(files["src/legacy.py"]["gate"], "doc_conflict")
         self.assertEqual(files["src/billing.py"]["gate"], "untested_surface")
-        self.assertIn("billing:events#charged", files["src/billing.py"]["async_peers"])
-        self.assertEqual(files["src/test_orders.py"]["gate"], "doc_conflict")
+        self.assertIn("billing:events#charged", nodes[files["src/billing.py"]["node_id"]]["async_peers"])
+        self.assertNotIn("src/test_orders.py", files)
 
         # Add pattern_regex, severity, target_paths, ignore_paths, scan_removed and re-compile
         trip_path = self.ops / "tripwires.json"
@@ -216,7 +218,7 @@ class AgentOpsTests(unittest.TestCase):
         manifest = json.loads((self.ops / "manifest.json").read_text(encoding="utf-8"))
         self.assertIn("docs/.graph.json", manifest["inputs"]["docs"])
         self.assertIn("pyproject.toml", manifest["inputs"]["manifests"])
-        self.assertIn(".agents/ops/risk-index.json", manifest["outputs"])
+        self.assertIn("docs/.ops/risk-index.json", manifest["outputs"])
 
     def test_validate_enforces_byte_caps_and_receipts(self):
         self._run_cli("compile", "--docs", str(self.docs), "--source", str(self.src), "--out", str(self.ops))
@@ -604,7 +606,7 @@ class AgentOpsTests(unittest.TestCase):
         self.assertEqual(res2.returncode, 0, res2.stderr)
         self.assertTrue(check_py.is_file())
         manifest = json.loads((self.ops / "manifest.json").read_text(encoding="utf-8"))
-        self.assertIn(".agents/ops/check.py", manifest["outputs"])
+        self.assertIn("docs/.ops/check.py", manifest["outputs"])
 
         # Standalone check.py runs inspect and tripwire without ops_check.py
         sa_insp = subprocess.run(
@@ -756,7 +758,7 @@ class AgentOpsTests(unittest.TestCase):
             "# Tech Debt\n\n"
             "| ID | File / Scope | Category | Severity | Evidence | Safe Rule / Impact | Status |\n"
             "| --- | --- | --- | --- | --- | --- | --- |\n"
-            "| `billing:no-idempotency` | `src/billing.py` | `missing_guard` | `high` | `src/billing.py#L1-L2` | Pass idempotencyKey | `open` |\n"
+            "| `billing:no-idempotency` | billing service | `missing_guard` | `high` | `src/billing.py#L1-L2` | Pass idempotencyKey | `open` |\n"
             "| `orders:legacy-helper` | `src/orders.py` | `legacy_coexistence` | `low` | `src/orders.py#L1-L2` | Intentional legacy shim | `accepted` |\n"
             "| `billing:old-flag` | `src/billing.py` | `dead_wiring` | `medium` | `src/billing.py#L1-L2` | Removed | `resolved` |\n",
             encoding="utf-8",
@@ -791,6 +793,45 @@ class AgentOpsTests(unittest.TestCase):
         bad_res = self._run_cli("validate", "--root", str(self.root), "--docs", str(self.docs), "--ops", str(self.ops))
         self.assertEqual(bad_res.returncode, 1)
         self.assertIn("invalid 'debt'", bad_res.stderr)
+
+    def test_prose_only_traps_fail_compile_and_regex_column_loads(self):
+        (self.patterns / "bad.md").write_text(
+            "# Bad Patterns\n\n## Do-Not-Copy Traps\n\nDo not use raw SQL in prose.\n",
+            encoding="utf-8",
+        )
+        bad = self._run_cli("compile", "--docs", str(self.docs), "--source", str(self.src), "--out", str(self.ops))
+        self.assertEqual(bad.returncode, 1)
+        self.assertIn("Markdown table", bad.stderr)
+
+        (self.patterns / "bad.md").write_text(
+            "# Good Patterns\n\n## Do-Not-Copy Traps\n\n"
+            "| Trap | Anti-Pattern | Safe Alternative | Evidence | Regex |\n"
+            "| --- | --- | --- | --- | --- |\n"
+            "| Eval ban | `eval(` | Use `ast.literal_eval` | `src/orders.py#L1-L2` | `eval\\(` |\n",
+            encoding="utf-8",
+        )
+        ok = self._run_cli("compile", "--docs", str(self.docs), "--source", str(self.src), "--out", str(self.ops))
+        self.assertEqual(ok.returncode, 0, ok.stderr)
+        trip = json.loads((self.ops / "tripwires.json").read_text(encoding="utf-8"))
+        eval_traps = [t for t in trip["tripwires"] if t["trap"] == "Eval ban"]
+        self.assertEqual(len(eval_traps), 1)
+        self.assertEqual(eval_traps[0]["pattern_regex"], r"eval\(")
+
+    def test_protected_agents_ops_redirects_impossible_to_workbench(self):
+        agents_ops = self.root / ".agents" / "ops"
+        agents_ops.mkdir(parents=True, exist_ok=True)
+        res = self._run_cli(
+            "log-impossible",
+            "--ops", str(agents_ops),
+            "--title", "Live tunnel check",
+            "--category", "blocked-environment",
+            "--request", "Start ngrok tunnel",
+            "--blocker", "No network in sandbox",
+        )
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertIn("IMPOSSIBLE_REPORT slug=live-tunnel-check", res.stdout)
+        self.assertTrue((self.root / ".workbench" / "impossibles" / "live-tunnel-check.md").is_file())
+        self.assertFalse((agents_ops / "impossibles" / "live-tunnel-check.md").exists())
 
 
 if __name__ == "__main__":

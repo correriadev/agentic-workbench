@@ -642,28 +642,37 @@ class CoverageCheck(unittest.TestCase):
             errs = validate_map(docs, root, require_patterns=True)
             self.assertTrue(any('patterns/feature-wiring.md: missing required pattern page' in e for e in errs))
             self.assertTrue(any('unexpected pattern filename' in e for e in errs))
+            self.assertTrue(any('requires a Markdown table' in e for e in errs))
             self.assertTrue(any('missing required ## Do-Not-Copy Traps' in e for e in errs))
             self.assertTrue(any('code block exceeds 45 lines' in e for e in errs))
             self.assertTrue(any('code block in section without #L citation' in e for e in errs))
             self.assertTrue(any('requires at least one non-references edge' in e for e in errs))
 
             # Fix into a valid canonical pattern set + shared exemplar ingest_map test
+            trap_table = (
+                '## Do-Not-Copy Traps\n'
+                '| Trap | Wrong Exemplar | Consequence | Safe Alternative |\n'
+                '| --- | --- | --- | --- |\n'
+                '| Bypass handler | `src/handler.py#L1` | Skips check | Use `handle()` (`src/handler.py#L1`) |\n'
+            )
             (docs / 'patterns' / 'extra.md').unlink()
             (docs / 'patterns' / 'code-patterns.md').write_text(
                 '# Code Patterns\n```mapper-routing\n'
                 '{"id":"patterns:code","aliases":[],"sources":[{"role":"writer","path":"src/handler.py","locator":"handle"}],"related":[]}\n'
                 '```\n\n## Archetype\nExemplar [src/handler.py](src/handler.py#L1):\n```python\ndef handle(): return 1\n```\n\n'
-                '## Do-Not-Copy Traps\nNone observed within inspected scope.\n'
+                + trap_table
             )
             (docs / 'patterns' / 'feature-wiring.md').write_text(
                 '# Feature Wiring\n```mapper-routing\n'
                 '{"id":"patterns:wiring","aliases":[],"sources":[{"role":"entrypoint","path":"src/handler.py","locator":"handle"}],"related":[]}\n'
-                '```\n\n## Touchpoints\nRegisters [src/handler.py](src/handler.py#L1).\n\n## Do-Not-Copy Traps\nNone observed.\n'
+                '```\n\n## Touchpoints\nRegisters [src/handler.py](src/handler.py#L1).\n\n'
+                + trap_table
             )
             (docs / 'patterns' / 'testing-patterns.md').write_text(
                 '# Testing Patterns\n```mapper-routing\n'
                 '{"id":"patterns:testing","aliases":[],"sources":[{"role":"test","path":"src/test_handler.py","locator":"test_ok"}],"related":[]}\n'
-                '```\n\n## Harness\nAsserts via [src/test_handler.py](src/test_handler.py#L1).\n\n## Do-Not-Copy Traps\nNone observed.\n'
+                '```\n\n## Harness\nAsserts via [src/test_handler.py](src/test_handler.py#L1).\n\n'
+                + trap_table
             )
             (docs / '.graph.json').write_text(
                 '{"nodes":['
@@ -688,3 +697,186 @@ class CoverageCheck(unittest.TestCase):
             for key in list(ledger.pending()):
                 ledger.verify(key, 'reviewer', 'verified')
             self.assertEqual(ledger.status(reader=True), 'complete')
+
+    def test_cross_domain_symmetry_gate(self):
+        mod = runpy.run_path(str(HELPER))
+        validate_map = mod['validate_map']
+        sync_documents = mod['sync_documents']
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / 'src').mkdir()
+            (root / 'src' / 'sale.py').write_text('def checkout(): return 1\n')
+            (root / 'src' / 'product.py').write_text('def get_price(): return 10\n')
+            docs = root / 'docs'
+            (docs / 'domains' / 'sale').mkdir(parents=True)
+            (docs / 'domains' / 'product').mkdir(parents=True)
+            (docs / 'patterns').mkdir(parents=True)
+
+            (docs / 'README.md').write_text('# Map\nSee [patterns](patterns/code-patterns.md).\n')
+            (docs / '.digest.md').write_text('# Digest\nSee [patterns](patterns/code-patterns.md).\n')
+            trap_table = (
+                '## Do-Not-Copy Traps\n'
+                '| Trap | Wrong Exemplar | Consequence | Safe Alternative |\n'
+                '| --- | --- | --- | --- |\n'
+                '| Skip check | `src/sale.py#L1` | Bad total | Use `checkout()` (`src/sale.py#L1`) |\n'
+            )
+            (docs / 'patterns' / 'code-patterns.md').write_text(
+                '# Code\n```mapper-routing\n{"id":"patterns:code","aliases":[],"sources":[{"role":"writer","path":"src/sale.py","locator":"checkout"}],"related":[]}\n```\n\n## Pattern\nUses [src/sale.py](src/sale.py#L1).\n\n' + trap_table
+            )
+            (docs / 'patterns' / 'feature-wiring.md').write_text(
+                '# Wiring\n```mapper-routing\n{"id":"patterns:wiring","aliases":[],"sources":[{"role":"entrypoint","path":"src/sale.py","locator":"checkout"}],"related":[]}\n```\n\n## Touch\nUses [src/sale.py](src/sale.py#L1).\n\n' + trap_table
+            )
+            (docs / 'patterns' / 'testing-patterns.md').write_text(
+                '# Tests\n```mapper-routing\n{"id":"patterns:testing","aliases":[],"sources":[{"role":"observer","path":"src/product.py","locator":"get_price"}],"related":[]}\n```\n\n## Test\nUses [src/product.py](src/product.py#L1).\n\n' + trap_table
+            )
+
+            # One-way link from sale -> product without reciprocal link on product fails
+            (docs / 'domains' / 'sale' / 'checkout.md').write_text(
+                '# Sale Checkout\n```mapper-routing\n'
+                '{"id":"sale:checkout","aliases":[],"sources":[{"role":"writer","path":"src/sale.py","locator":"checkout"}],"related":[{"target":"product:catalog","when":"Reads product price"}]}\n'
+                '```\n\n## Flow\nCalls [src/sale.py](src/sale.py#L1).\n'
+            )
+            (docs / 'domains' / 'product' / 'catalog.md').write_text(
+                '# Product Catalog\n```mapper-routing\n'
+                '{"id":"product:catalog","aliases":[],"sources":[{"role":"observer","path":"src/product.py","locator":"get_price"}],"related":[]}\n'
+                '```\n\n## Pricing\nReads [src/product.py](src/product.py#L1).\n'
+            )
+            (docs / '.graph.json').write_text(
+                '{"nodes":['
+                '{"id":"sale:checkout#flow","path":"domains/sale/checkout.md#flow"},'
+                '{"id":"product:catalog#pricing","path":"domains/product/catalog.md#pricing"},'
+                '{"id":"patterns:code#pattern","path":"patterns/code-patterns.md#pattern"},'
+                '{"id":"patterns:wiring#touch","path":"patterns/feature-wiring.md#touch"},'
+                '{"id":"patterns:testing#test","path":"patterns/testing-patterns.md#test"}'
+                '],"edges":['
+                '{"source":"sale:checkout#flow","target":"product:catalog#pricing","relation":"requires","condition":"reads price"},'
+                '{"source":"patterns:code#pattern","target":"sale:checkout#flow","relation":"implemented_by","condition":"ok"},'
+                '{"source":"patterns:wiring#touch","target":"sale:checkout#flow","relation":"requires","condition":"ok"},'
+                '{"source":"patterns:testing#test","target":"product:catalog#pricing","relation":"requires","condition":"ok"}'
+                ']}'
+            )
+            sync_documents(docs)
+            errs = validate_map(docs, root, require_patterns=True)
+            self.assertTrue(any('lacks reciprocal related link' in e for e in errs))
+            self.assertTrue(any('missing reciprocal related target' in e for e in errs))
+
+            # Adding reciprocal link on product passes
+            (docs / 'domains' / 'product' / 'catalog.md').write_text(
+                '# Product Catalog\n```mapper-routing\n'
+                '{"id":"product:catalog","aliases":[],"sources":[{"role":"observer","path":"src/product.py","locator":"get_price"}],"related":[{"target":"sale:checkout","when":"Inbound consumer: reads price"}]}\n'
+                '```\n\n## Pricing\nReads [src/product.py](src/product.py#L1).\n\n## Downstream Consumers\n- [Sale Checkout](domains/sale/checkout.md#flow)\n'
+            )
+            sync_documents(docs)
+            self.assertEqual(validate_map(docs, root, require_patterns=True), [])
+
+    def test_facts_extractor_scripts_env_test_pairing_and_fan_in(self):
+        import json
+        import subprocess
+        import sys
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / 'package.json').write_text('{"name":"demo","scripts":{"test":"vitest"}}', encoding='utf-8')
+            (root / 'src').mkdir()
+            (root / 'src' / 'core.ts').write_text('export const x = process.env.API_URL || "1";\n', encoding='utf-8')
+            (root / 'src' / 'app.ts').write_text('import { x } from "./core";\nexport const y = x;\n', encoding='utf-8')
+            (root / 'src' / 'core.spec.ts').write_text('import { x } from "./core";\nconsole.log(x);\n', encoding='utf-8')
+            out_json = root / 'facts.json'
+            res = subprocess.run(
+                [sys.executable, str(HELPER), 'facts', '--source', str(root), '--out', str(out_json)],
+                capture_output=True, text=True, check=False,
+            )
+            self.assertEqual(res.returncode, 0, res.stderr)
+            facts = json.loads(out_json.read_text(encoding='utf-8'))
+            self.assertEqual(facts['scripts']['package.json']['test'], 'vitest')
+            self.assertEqual(facts['env_keys']['API_URL'], ['src/core.ts'])
+            self.assertEqual(facts['test_pairing']['src/core.ts'], ['src/core.spec.ts'])
+            self.assertEqual(facts['fan_in']['src/core.ts'], 1)
+
+    def test_anti_stub_and_anti_dump_gates(self):
+        mod = runpy.run_path(str(HELPER))
+        validate_map = mod['validate_map']
+        sync_documents = mod['sync_documents']
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / 'src').mkdir()
+            (root / 'src' / 'npc.ts').write_text('export function canInteract() { return true; }\n')
+            (root / 'src' / 'npc.spec.ts').write_text('it("works", () => {});\n')
+            docs = root / 'docs'
+            (docs / 'domains' / 'core').mkdir(parents=True)
+            (docs / 'README.md').write_text('# Map\n')
+            (docs / '.digest.md').write_text('# Digest\n')
+            (docs / 'domains' / 'core' / 'npc.md').write_text(
+                '# Core / Npc\n\n```mapper-routing\n'
+                '{"id":"domain:core-npc","aliases":[],"sources":[{"role":"entrypoint","path":"src/npc.ts","locator":"canInteract"}],"related":[]}\n'
+                '```\n\n## Source responsibilities\n\n'
+                '- [src/npc.ts](src/npc.ts#L1) — `canInteract` (L1).\n\n'
+                '## Verification\n\nSee the [test specifications](npc-tests.md) for observed assertions.\n'
+            )
+            dump_blocks = "\n".join(
+                f"<details>\n<summary>case {i}</summary>\n\n```ts\nit('case {i}', () => {{\n  expect(true).toBe(true);\n}});\n```\n\n</details>\n"
+                for i in range(45)
+            )
+            (docs / 'domains' / 'core' / 'npc-tests.md').write_text(
+                '# Core / Npc Tests\n\n```mapper-routing\n'
+                '{"id":"domain:core-npc-tests","aliases":[],"sources":[{"role":"test","path":"src/npc.spec.ts","locator":"#L1"}],"related":[]}\n'
+                '```\n\n## Assertions\n\n[src/npc.spec.ts](src/npc.spec.ts#L1)\n\n' + dump_blocks
+            )
+            (docs / '.graph.json').write_text(
+                '{"nodes":[{"id":"domain:core-npc#src","path":"domains/core/npc.md#source-responsibilities"},'
+                '{"id":"domain:core-npc-tests#a","path":"domains/core/npc-tests.md#assertions"}],'
+                '"edges":[{"source":"domain:core-npc#src","target":"domain:core-npc-tests#a","relation":"verified_by","condition":"ok"}]}'
+            )
+            sync_documents(docs)
+            errs = validate_map(docs, root)
+            self.assertTrue(any('symbol-index stub' in e for e in errs), errs)
+            self.assertTrue(any('verbatim test-code dump' in e for e in errs), errs)
+
+    def test_mixed_source_ratio_cap_section_sign_and_facts_grounding(self):
+        import json
+        import subprocess
+        import sys
+        mod = runpy.run_path(str(HELPER))
+        validate_map = mod['validate_map']
+        sync_documents = mod['sync_documents']
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / 'src').mkdir()
+            for i in range(7):
+                (root / 'src' / f'mod{i}.ts').write_text(
+                    f'export const MAX_CAP_{i} = 10;\nexport function run{i}() {{ return {{ ok: false, error: "bad_input_{i}" }}; }}\n'
+                )
+            (root / 'src' / 'mod0.spec.ts').write_text('it("ok", () => {});\n')
+            facts_path = root / 'facts.json'
+            f_res = subprocess.run(
+                [sys.executable, str(HELPER), 'facts', '--source', str(root), '--out', str(facts_path)],
+                capture_output=True, text=True, check=False,
+            )
+            self.assertEqual(f_res.returncode, 0, f_res.stderr)
+            facts = json.loads(facts_path.read_text(encoding='utf-8'))
+            self.assertEqual(facts['file_facts']['src/mod0.ts']['constants']['MAX_CAP_0'], '10')
+            self.assertIn('bad_input_0', facts['file_facts']['src/mod0.ts']['error_literals'])
+
+            docs = root / 'docs'
+            (docs / 'domains' / 'core').mkdir(parents=True)
+            (docs / 'README.md').write_text('# Map\n')
+            (docs / '.digest.md').write_text('# Digest\n')
+            sources_json = json.dumps(
+                [{'role': 'test', 'path': 'src/mod0.spec.ts', 'locator': '#L1'}]
+                + [{'role': 'observer', 'path': f'src/mod{i}.ts', 'locator': f'run{i}'} for i in range(7)]
+            )
+            bullets = '\n'.join(f'- [src/mod{i}.ts](src/mod{i}.ts#L2) — `run{i}` (L2)' for i in range(7))
+            (docs / 'domains' / 'core' / 'catchall.md').write_text(
+                f'# Catchall\n\n```mapper-routing\n{{"id":"core:catchall","aliases":[],"sources":{sources_json},"related":[]}}\n```\n\n'
+                f'Uses §mod0§.\n\n[src/mod0.spec.ts](src/mod0.spec.ts#L1)\n{bullets}\n'
+            )
+            (docs / '.graph.json').write_text(
+                '{"nodes":[{"id":"core:catchall#c","path":"domains/core/catchall.md#catchall"}],'
+                '"edges":[{"source":"core:catchall#c","target":"core:catchall#c","relation":"verified_by","condition":"ok"}]}'
+            )
+            sync_documents(docs)
+            errs = validate_map(docs, root, facts_path=facts_path)
+            self.assertTrue(any('invalid §...§ delimiter' in e for e in errs), errs)
+            self.assertTrue(any('exceed per-page cap (6)' in e for e in errs), errs)
+            self.assertTrue(any('symbol-index stub' in e for e in errs), errs)
+            self.assertTrue(any('omits error literal(s) from src/mod0.ts: bad_input_0' in e for e in errs), errs)
+            self.assertTrue(any('omits exported constant(s) from src/mod0.ts' in e for e in errs), errs)

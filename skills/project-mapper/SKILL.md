@@ -21,6 +21,7 @@ Use the three bundled references for details as needed:
 1. **Pin one source snapshot and working `docs/` root.** Preserve existing target `docs/` and ADRs (reconcile recorded ADR choices against active code). Keep any temporary ledger file **outside** both the source repo and working map, and delete it at the end.
 2. **Inspect the tree before inventing globs:**
    - Run `python3 <skill_dir>/coverage_check.py tree --source <src> --docs <docs>` and `scan-map --ledger <tmp> --docs <docs>`.
+   - Optionally run `python3 <skill_dir>/coverage_check.py facts --source <src> --out <tmp>/facts.json` to extract deterministic manifest `scripts`, `env_keys`, `test_pairing`, and JS/TS `fan_in` leads before sharding.
    - Run `inventory --ledger <tmp> --source <src> --docs <docs> --rule <GLOB=REGEX> [--per-file]`. Use `--per-file` for bulk/read-model/boilerplate globs so large files emit 1 summary lead instead of hundreds of per-line leads; expand `inventory` for every in-scope `inventory:dir:`, `inventory:family:`, `inventory:ext:`, and `inventory:build:` lead.
 3. **Shard large repos (> ~15–20 material files):**
    - Assign one owner per domain/module plus infrastructure/host/ADRs on the same pinned snapshot.
@@ -30,20 +31,21 @@ Use the three bundled references for details as needed:
 
 ## 2. Non-Negotiable Quality Rules
 
-1. **Inline evidence & prose grounding:** Cite decisive repo-relative `src/...#Lx-Ly` links inline in Markdown prose. Every `sources[].path` in `mapper-routing` must also appear in the owning page's prose, and its `locator` must exist in that file.
+1. **Inline evidence, self-contained context & prose grounding:** Cite decisive repo-relative `src/...#Lx-Ly` links inline in Markdown prose using standard backticks (never `§...§`). Every `sources[].path` in `mapper-routing` must also appear in the owning page's prose, and its `locator` must exist in that file. Every `domains/` non-test page must be **edit-ready without opening source** (`<= 6` non-test `sources[]` per page, and `prose_lines >= max(3, symbol_bullets // 2)`), stating: (a) owned state/maps & types, (b) entrypoints, guard order & exact error literals, (c) state/DB/event mutations & sibling non-effects, and (d) numeric invariants/timers/formulas.
 2. **Serialized perimeter contracts:** Open each endpoint's request/response DTO or schema alongside its controller/handler (never list bare route + permission alone). State serialized request fields/types/requiredness and paired success + error status codes/bodies (or explicit `200`/`204` empty).
 3. **Delegated callees & negative sibling contrasts:** Follow delegated methods to their internal checks, mutations, events, or deliberate non-effects (never write bare `calls foo() (#L10-L20)`). Explicitly contrast sibling operations when one omits a side effect (e.g., one promotes from a waitlist while a sibling does not).
 4. **Scoped queries & schema parity:** For every query/read, reproduce the exact `WHERE`/filter/join predicate, parameter origin (auth claim, route, query), ordering/paging, and any drift between migrations, views, and mappings.
 5. **Config & activation overrides:** Trace env vars, flags, and build variants (`#if DEBUG`, `Kconfig`, `NEXT_PUBLIC_*`, `AddEnvironmentVariables` prefix stripping vs nested `ConnectionStrings:`/`__`) through normalization to actual consumers.
-6. **Tests as specifications:** Never summarize test suites by count alone (`FooTests (4)`, `test_calc.py (4)`) and never use bare line ranges (`Tests.cs#L8-L67`). State the formula/rule, exact test method/function name, setup literals/clocks, stimulus, exact asserted operand paths, and untested equality/boundary cases.
+6. **Tests as specifications:** Never summarize test suites by count alone (`FooTests (4)`, `test_calc.py (4)`), never use bare line ranges (`Tests.cs#L8-L67`), and never dump raw verbatim `it(...)`/`test(...)` code blocks inside `<details>` or large fences. State the formula/rule, exact test method/function name, setup literals/clocks, stimulus, exact asserted operand paths, and untested equality/boundary cases.
 7. **Distinguish authority & backtick state names:** Separate intent, implementation, tests, observation, and inference. Wrap domain state names like `` `Pending` `` in backticks so `scan-map` does not flag them as open map gaps.
-8. **Pattern synthesis & grounding (`docs/patterns/`):** Synthesize construction conventions into `docs/patterns/` (`code-patterns.md`, `feature-wiring.md`, `testing-patterns.md`, and `data-and-migrations.md` when stateful). Claim repo-wide conventions only with >= 2 independent exemplars (`#Lx-Ly`); label single-module styles as `Scoped Variant (<scope>)`. Keep distilled skeletons <= 25 lines (no invented templates), list mandatory wiring touchpoints, and end each file with `## Do-Not-Copy Traps`.
+8. **Pattern synthesis & grounding (`docs/patterns/`):** Synthesize construction conventions into `docs/patterns/` (`code-patterns.md`, `feature-wiring.md`, `testing-patterns.md`, and `data-and-migrations.md` when stateful). Claim repo-wide conventions only with >= 2 independent exemplars (`#Lx-Ly`); label single-module styles as `Scoped Variant (<scope>)`. Keep distilled skeletons <= 25 lines (no invented templates), list mandatory wiring touchpoints, and end each file with a `## Do-Not-Copy Traps` Markdown table (`| Trap | Anti-Pattern | Safe Alternative | Evidence | Regex (optional) |`).
 
 ---
 
 ## 3. Map Organization & Graph Parity
 
 - Organize under `docs/` (`README.md`, `.digest.md`, `.graph.json` at root; `architecture/`, `contracts/`, `infrastructure/`, `configuration/`, `cross-cutting/`, `domains/`, `patterns/`). Link `patterns/` from `README.md` and `.digest.md` (with builder-intent routes).
+- **Adaptive domain layout & cross-domain symmetry:** Use single-file `domains/{domain}/{capability}.md` for small cohesive capabilities (`<= ~180` lines) and topic-split `{capability}/{overview,rules,contracts,queries,events,tests}.md` for large/multi-surface ones (omit empty topics; no stub files). Whenever `domains/{d1}` depends on `domains/{d2}`, the caller owns full dependency prose and the producer records a reciprocal `mapper-routing.related` entry plus a thin `## Downstream Consumers` pointer.
 - Put one `mapper-routing` JSON block after each topic page's title (`id`, `aliases`, `sources`, `related`).
 - Wire `.graph.json` `nodes` (`path#anchor`), semantic `edges` (`requires`, `governed_by`, `publishes`, `consumes`, `implemented_by`, `verified_by`, `contradicts`), and `documents` (via `sync-documents`).
 - **Every page declaring `"role": "test"` in `mapper-routing` must have at least one incident `verified_by` edge** in `.graph.json` with a nonempty `condition` and distinct source/target `path#anchor` endpoints, and every `patterns/*.md` page must have at least one non-`references` semantic edge.
@@ -54,11 +56,11 @@ Use the three bundled references for details as needed:
 ## 4. 5-Step Reconciliation Loop
 
 1. **Triage inventory & map candidates:** Review `candidates --ledger <tmp> --summary`. Expand `inventory` for in-scope families/dirs/extensions; batch-dismiss out-of-scope, passive asset/data/fixture directories, or passive families (`dismiss --prefix ... --reason "..."`).
-2. **Sync & validate:** Run `sync-documents <docs>` and `validate <docs> --source <src> [--require-patterns]` until exit code `0`.
+2. **Sync & validate:** Run `sync-documents <docs>` and `validate <docs> --source <src> [--facts <tmp>/facts.json] [--require-patterns]` until exit code `0`.
 3. **Ingest into ledger:** Run `ingest --ledger <tmp> --docs <docs>` (or `--draft` before `.graph.json` is complete) to sync `mapper-routing` evidence and open claims without wiping unchanged verifications.
 4. **Independent review & batched fresh-reader pass:**
    - A reviewer other than the page owner checks prose against cited source/tests and runs `verify` (or `reopen` on gaps).
-   - After coverage is clean, run **one batched fresh-reader pass** (source-excluded) across all applicable modules and boundary types (write+sibling contrast, scoped query, test assertion/boundary, config/build override, async/concurrency handoff, error mapping/internal-only op, and new-feature construction/wiring/testing/traps). Consolidate failures, repair together, re-validate, and retry only failed questions.
+   - After coverage is clean, run **one batched fresh-reader pass** (source-excluded) across all `domains/` pages and boundary types: sample >=1 non-test `sources[]` file per `domains/` page and verify the reader can answer its exact owned state, guard order, error literals, and mutations **without opening the source file** (plus write+sibling contrast, scoped query, test assertion/boundary, config/build override, async/concurrency handoff, and `patterns/` wiring/traps). Consolidate failures, repair together, re-validate, and retry only failed questions.
 5. **Close:** Run `status --ledger <tmp> --reader-passed`. Publish **Complete within scope** only when `status` prints `complete`; otherwise pass `--no-reader --limit "<reason>"` and mark **Partial** in `.digest.md`. Delete `<tmp>`.
 
 </project_mapper>

@@ -1,0 +1,12 @@
+1. How does `TownRoom` schedule its authoritative simulation loop, at what default interval, and what option or env var disables it?
+2. How does a client `'move'` message flow from `combat-input.ts` to `TownRoom` and get validated or queued?
+3. What shared constant and zone helper in `libs/game-core` gate NPC interactions and peace-zone rules?
+4. What error codes and order of checks does `buyItem` enforce in `shop-transaction.ts`, and what extra guard does `sellItem` enforce that `buyItem` does not?
+5. What exact assertions and inputs does `shop-transaction.spec.ts` use to verify buying and selling `Healing Potion` (`1060`)?
+6. What three preconditions must `validateEquip` pass in `equip-transaction.ts`, and what happens to `equippedWeaponItemId` when `applyEquip` receives a failure?
+7. How does `TownRoom` handle `'setTarget'` when a mob is dead or missing, and how does `combat-input.ts` wire mob targeting on the client?
+8. What persistence ORM, database driver, and key tables are defined in `server/src/db/schema.ts`?
+9. Which client keyboard hotkeys and global test hooks (`window.__*`) are exposed by `wireCombatControls`?
+10. What passive/auxiliary files or directories exist in `client/public/` and `server/src/rooms/` (e.g., `.bak` / asset files) that should be excluded or flagged as noise/debt?
+11. Which boundary in `client/src/` is non-unit-testable rendering/VFX/lab code versus unit-tested input/interaction logic?
+12. What per-package build, test, and dev commands run `server`, `client`, and `libs/game-core`?

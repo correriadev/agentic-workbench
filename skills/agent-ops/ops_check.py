@@ -90,9 +90,31 @@ def _match(path: str, pat: str) -> bool:
     return False
 
 
+def _default_ops_dir(explicit: str | None) -> Path:
+    if explicit:
+        return Path(explicit)
+    for cand in (Path("docs/.ops"), Path(".agents/ops")):
+        if cand.is_dir():
+            return cand
+    return Path("docs/.ops")
+
+
+def _resolve_entry_lists(entry: dict[str, Any], nodes: dict[str, Any]) -> dict[str, list[str]]:
+    node = nodes.get(entry.get("node_id", ""), {}) if isinstance(nodes, dict) else {}
+    out: dict[str, list[str]] = {}
+    for key in ("verified_by", "async_peers", "contradictions"):
+        vals = entry.get(key)
+        if vals is None:
+            vals = node.get(key, [])
+        out[key] = vals if isinstance(vals, list) else []
+    return out
+
+
 def cmd_inspect(args: argparse.Namespace) -> int:
-    ops = Path(args.ops)
-    risk = json.loads((ops / "risk-index.json").read_text(encoding="utf-8")).get("files", {})
+    ops = _default_ops_dir(args.ops)
+    risk_data = json.loads((ops / "risk-index.json").read_text(encoding="utf-8"))
+    risk = risk_data.get("files", {})
+    nodes = risk_data.get("nodes", {})
     traps = json.loads((ops / "tripwires.json").read_text(encoding="utf-8")).get("tripwires", [])
     q = _norm(args.query)
     hits = [
@@ -101,11 +123,15 @@ def cmd_inspect(args: argparse.Namespace) -> int:
         if q in _norm(p).lower() or q.lower() in _norm(p).lower() or _match(p, q)
     ]
     if not hits:
-        print(f"No mapped files matching {args.query!r} (check docs/.digest.md).")
+        print(f"No high-signal mapped files matching {args.query!r} (standard files may be omitted; check docs/.digest.md).")
         return 0
     for p, info in hits[: args.limit]:
         print(f"{p} | gate={info.get('gate')} tier={info.get('tier')} fan_in={info.get('fan_in')}")
-        for key in ("verified_by", "async_peers", "contradictions", "debt", "playbooks", "ownership"):
+        lists = _resolve_entry_lists(info, nodes)
+        for key in ("verified_by", "async_peers", "contradictions"):
+            if lists[key]:
+                print(f"  {key}: {lists[key]}")
+        for key in ("debt", "playbooks", "ownership"):
             if info.get(key):
                 print(f"  {key}: {info[key]}")
     if len(hits) > args.limit:
@@ -123,8 +149,34 @@ def cmd_inspect(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_diff(args: argparse.Namespace) -> int:
+    root = Path(args.root).resolve()
+    ops = _default_ops_dir(args.ops).resolve()
+    risk_data = json.loads((ops / "risk-index.json").read_text(encoding="utf-8"))
+    risk = risk_data.get("files", {})
+    nodes = risk_data.get("nodes", {})
+    r = subprocess.run(["git", "-C", str(root), "status", "--porcelain"], capture_output=True, text=True, check=False)
+    changed: list[str] = []
+    if r.returncode == 0:
+        for line in r.stdout.splitlines():
+            if len(line) > 3:
+                p = _norm(line[3:].split(" -> ")[-1].strip())
+                if p and p not in changed:
+                    changed.append(p)
+    for p in changed:
+        info = risk.get(p)
+        if not info:
+            continue
+        lists = _resolve_entry_lists(info, nodes)
+        if info.get("gate") != "standard" or info.get("tier") == "high" or info.get("debt"):
+            print(f"RISK [{info.get('gate')}/{info.get('tier')}] {p} (fan_in={info.get('fan_in')}, verified_by={len(lists['verified_by'])})")
+            if info.get("debt"):
+                print(f"  debt: {info['debt']}")
+    return cmd_tripwire(args)
+
+
 def cmd_tripwire(args: argparse.Namespace) -> int:
-    root, ops = Path(args.root).resolve(), Path(args.ops).resolve()
+    root, ops = Path(args.root).resolve(), _default_ops_dir(args.ops).resolve()
     traps = [
         t for t in json.loads((ops / "tripwires.json").read_text(encoding="utf-8")).get("tripwires", [])
         if t.get("pattern_regex")
@@ -174,18 +226,23 @@ def cmd_tripwire(args: argparse.Namespace) -> int:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="Standalone .agents/ops helper")
+    ap = argparse.ArgumentParser(description="Standalone docs/.ops helper")
     sub = ap.add_subparsers(dest="cmd", required=True)
     pi = sub.add_parser("inspect")
     pi.add_argument("query")
-    pi.add_argument("--ops", default=".agents/ops")
+    pi.add_argument("--ops", default=None)
     pi.add_argument("--limit", type=int, default=10)
     pi.set_defaults(func=cmd_inspect)
     pt = sub.add_parser("tripwire")
     pt.add_argument("--root", default=".")
-    pt.add_argument("--ops", default=".agents/ops")
+    pt.add_argument("--ops", default=None)
     pt.add_argument("--diff-file")
     pt.set_defaults(func=cmd_tripwire)
+    pd = sub.add_parser("diff")
+    pd.add_argument("--root", default=".")
+    pd.add_argument("--ops", default=None)
+    pd.add_argument("--diff-file")
+    pd.set_defaults(func=cmd_diff)
     args = ap.parse_args()
     return args.func(args)
 
@@ -288,7 +345,10 @@ def _rel_posix(path: Path, root: Path) -> str:
 def _infer_repo_root(*paths: Path) -> Path:
     resolved = [p.resolve() for p in paths]
     if len(resolved) == 1:
-        return resolved[0].parent
+        p = resolved[0]
+        if (p.name == "ops" and p.parent.name == ".agents") or (p.name == ".ops" and p.parent.name == "docs"):
+            return p.parent.parent
+        return p.parent
     common = Path(os.path.commonpath([str(p) for p in resolved]))
     return common if common.is_dir() else common.parent
 
@@ -332,10 +392,11 @@ def _extract_heading_anchors(md_path: Path) -> set[str]:
     return anchors
 
 
-def _parse_traps_from_pattern(md_path: Path, docs_dir: Path) -> list[dict[str, Any]]:
+def _parse_traps_from_pattern(md_path: Path, docs_dir: Path) -> tuple[list[dict[str, Any]], bool]:
     text = md_path.read_text(encoding="utf-8")
     lines = text.splitlines()
     in_traps = False
+    has_prose = False
     headers: list[str] = []
     traps: list[dict[str, Any]] = []
     rel_doc = _rel_posix(md_path, docs_dir)
@@ -351,6 +412,8 @@ def _parse_traps_from_pattern(md_path: Path, docs_dir: Path) -> list[dict[str, A
         if not in_traps:
             continue
         if not stripped.startswith("|"):
+            if stripped:
+                has_prose = True
             continue
         cells = [c.strip() for c in stripped.strip("|").split("|")]
         if all(re.fullmatch(r":?-{2,}:?", c.replace(" ", "")) for c in cells if c):
@@ -369,30 +432,87 @@ def _parse_traps_from_pattern(md_path: Path, docs_dir: Path) -> list[dict[str, A
         anti_pattern = cells[1] if len(cells) > 1 else ""
         safe_alt = ""
         evidence = ""
+        pattern_regex = ""
         for h, val in row_map.items():
             if "safe" in h or "alternative" in h or "instead" in h:
                 safe_alt = val
             elif "evidence" in h or "receipt" in h or "source" in h:
                 evidence = val
+            elif "regex" in h or "pattern_regex" in h:
+                pattern_regex = val.strip("` ")
         if not safe_alt and len(cells) >= 3:
             safe_alt = cells[2]
 
         trap_id = f"{md_path.stem}:{_slugify(trap_name)}"
-        traps.append(
-            {
-                "id": trap_id,
-                "source_doc": rel_doc,
-                "trap": trap_name,
-                "anti_pattern": anti_pattern,
-                "safe_alternative": safe_alt,
-                "evidence": evidence,
-                "severity": "warn",
-                "target_paths": [],
-                "ignore_paths": [],
-                "scan_removed": False,
-            }
-        )
-    return traps
+        entry: dict[str, Any] = {
+            "id": trap_id,
+            "source_doc": rel_doc,
+            "trap": trap_name,
+            "anti_pattern": anti_pattern,
+            "safe_alternative": safe_alt,
+            "evidence": evidence,
+            "severity": "warn",
+            "target_paths": [],
+            "ignore_paths": [],
+            "scan_removed": False,
+        }
+        if pattern_regex and pattern_regex not in {"-", "—", "none", "n/a"}:
+            entry["pattern_regex"] = pattern_regex
+        traps.append(entry)
+    prose_only = has_prose and not traps
+    return traps, prose_only
+
+
+_NON_CODE_EXTS = {
+    ".md", ".txt", ".json", ".yaml", ".yml", ".toml", ".lock", ".bak",
+    ".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp", ".ico",
+    ".mp3", ".wav", ".ogg", ".glb", ".gltf", ".bin", ".html", ".css",
+    ".csv", ".tsv", ".xml", ".ini", ".cfg", ".env",
+}
+_TEST_DIR_PARTS = {"tests", "__tests__", "test", "spec", "__mocks__"}
+_TEST_FILE_RE = re.compile(
+    r"(?:\.spec\.|\.test\.|_test\.|^test_|Tests?\.cs$)",
+    re.IGNORECASE,
+)
+
+
+def _is_test_or_non_code_file(path_str: str) -> bool:
+    norm = _norm_rel(path_str)
+    p = Path(norm)
+    if p.suffix.lower() in _NON_CODE_EXTS:
+        return True
+    if any(part.lower() in _TEST_DIR_PARTS for part in p.parts[:-1]):
+        return True
+    if _TEST_FILE_RE.search(p.name):
+        return True
+    return False
+
+
+def _collect_local_test_pairing(source_dir: Path) -> dict[str, list[str]]:
+    """Map source stem/path -> matching test files by naming convention."""
+    if not source_dir.is_dir():
+        return {}
+    by_stem: dict[str, list[str]] = {}
+    for root, dirs, files in os.walk(source_dir):
+        dirs[:] = [d for d in dirs if d not in _IGNORED_MANIFEST_DIRS]
+        for fname in files:
+            fpath = Path(root) / fname
+            rel = _rel_posix(fpath, source_dir)
+            if not _TEST_FILE_RE.search(fname):
+                continue
+            stem = fname
+            for suffix in (".spec.ts", ".spec.tsx", ".spec.js", ".test.ts", ".test.tsx", ".test.js", "_test.py", "_test.go", "Tests.cs", "Test.cs"):
+                if stem.endswith(suffix):
+                    stem = stem[: -len(suffix)]
+                    break
+            else:
+                if stem.startswith("test_") and stem.endswith(".py"):
+                    stem = stem[5:-3]
+                else:
+                    stem = Path(fname).stem
+            if stem:
+                by_stem.setdefault(stem.lower(), []).append(rel)
+    return by_stem
 
 
 def _norm_rel(path_str: str) -> str:
@@ -532,6 +652,10 @@ def _parse_tech_debt(docs_dir: Path) -> dict[str, list[dict[str, str]]]:
             continue
         sev_norm = sev.lower() if sev.lower() in {"high", "medium", "low"} else "medium"
         norm_file = _norm_rel(file_scope)
+        if " " in norm_file or ("/" not in norm_file and "." not in norm_file):
+            m_ev = re.search(r"([A-Za-z0-9_.\-/]+\.[A-Za-z0-9_]+)(?:#[^\s\)]+)?", _ev)
+            if m_ev:
+                norm_file = _norm_rel(m_ev.group(1))
         by_file.setdefault(norm_file, []).append(
             {"id": debt_id, "cat": cat, "sev": sev_norm, "rule": rule}
         )
@@ -587,6 +711,8 @@ def cmd_compile(args: argparse.Namespace) -> int:
     doc_test_sources: dict[str, list[str]] = {}
 
     for md_file in sorted(docs_dir.rglob("*.md")):
+        if ".ops" in md_file.relative_to(docs_dir).parts:
+            continue
         routing = _parse_mapper_routing(md_file)
         if not routing:
             continue
@@ -644,9 +770,33 @@ def cmd_compile(args: argparse.Namespace) -> int:
     playbooks_dir = ops_dir / "playbooks"
     debt_by_file = _parse_tech_debt(docs_dir)
 
-    # Compute risk-index.json per source file
+    # Load optional facts.json (fan_in, test_pairing) or compute local test_pairing
+    facts_fan_in: dict[str, int] = {}
+    facts_test_pairing: dict[str, list[str]] = {}
+    facts_path_arg = getattr(args, "facts", None)
+    if facts_path_arg and Path(facts_path_arg).is_file():
+        try:
+            facts_data = json.loads(Path(facts_path_arg).read_text(encoding="utf-8"))
+            if isinstance(facts_data.get("fan_in"), dict):
+                facts_fan_in = {str(k): int(v) for k, v in facts_data["fan_in"].items()}
+            if isinstance(facts_data.get("test_pairing"), dict):
+                facts_test_pairing = {
+                    str(k): list(v) for k, v in facts_data["test_pairing"].items() if isinstance(v, list)
+                }
+        except (json.JSONDecodeError, ValueError):
+            pass
+    local_test_by_stem = _collect_local_test_pairing(source_dir)
+
+    # Compute risk-index.json per source file (normalized by node_id + sparse standard omission)
     risk_files: dict[str, dict[str, Any]] = {}
+    risk_nodes: dict[str, dict[str, list[str]]] = {}
+    total_code_files = 0
+    full_index = bool(getattr(args, "full_index", False))
+
     for src_path in sorted(source_entries):
+        if _is_test_or_non_code_file(src_path):
+            continue
+        total_code_files += 1
         info = source_entries[src_path]
         doc_ids = info["doc_ids"]
         roles = info["roles"]
@@ -657,7 +807,7 @@ def cmd_compile(args: argparse.Namespace) -> int:
             candidate_nodes.add(did)
             candidate_nodes.update(doc_to_nodes.get(did, []))
 
-        fan_in = 0
+        graph_fan_in = 0
         verified_by: list[str] = []
         async_peers: list[str] = []
         contradictions: list[str] = []
@@ -673,7 +823,7 @@ def cmd_compile(args: argparse.Namespace) -> int:
             touches_tgt = tgt_node in candidate_nodes or tgt_doc in doc_ids
 
             if touches_tgt and rel != "references":
-                fan_in += 1
+                graph_fan_in += 1
 
             if rel == "verified_by" and (touches_src or touches_tgt):
                 label = tgt_node if touches_src else src_node
@@ -693,24 +843,40 @@ def cmd_compile(args: argparse.Namespace) -> int:
                 if test_src not in verified_by:
                     verified_by.append(test_src)
 
+        norm_src = _norm_rel(src_path)
+        for paired_test in facts_test_pairing.get(norm_src, []):
+            if paired_test not in verified_by:
+                verified_by.append(paired_test)
+        stem_key = Path(norm_src).stem.lower()
+        for paired_test in local_test_by_stem.get(stem_key, []):
+            if paired_test not in verified_by:
+                verified_by.append(paired_test)
+
+        fan_in = max(graph_fan_in, facts_fan_in.get(norm_src, 0))
         primary_node = doc_to_nodes.get(doc_ids[0], [doc_ids[0]])[0] if doc_ids else ""
+
+        is_tooling_script = (
+            "scripts" in Path(norm_src).parts[:-1]
+            or (Path(norm_src).suffix.lower() == ".mjs" and "src" not in Path(norm_src).parts)
+        )
+        effective_roles = [] if is_tooling_script else roles
 
         if contradictions:
             gate = GATE_DOC_CONFLICT
         elif not verified_by and (
             fan_in >= 2
-            or any(r in {"writer", "enforcement", "entrypoint"} for r in roles)
+            or any(r in {"writer", "enforcement", "entrypoint"} for r in effective_roles)
             or bool(async_peers)
         ):
             gate = GATE_UNTESTED_SURFACE
         else:
             gate = GATE_STANDARD
 
-        debt_items = debt_by_file.get(_norm_rel(src_path), [])
+        debt_items = debt_by_file.get(norm_src, [])
         if (
             contradictions
             or fan_in >= 3
-            or any(r in {"writer", "enforcement"} for r in roles)
+            or any(r in {"writer", "enforcement"} for r in effective_roles)
             or any(d.get("sev") == "high" for d in debt_items)
         ):
             tier = "high"
@@ -719,13 +885,22 @@ def cmd_compile(args: argparse.Namespace) -> int:
         else:
             tier = "standard"
 
+        sorted_verified = sorted(verified_by)
+        sorted_async = sorted(async_peers)
+        sorted_contra = sorted(contradictions)
+        if primary_node and (sorted_verified or sorted_async or sorted_contra):
+            node_obj = risk_nodes.setdefault(primary_node, {})
+            if sorted_verified:
+                node_obj["verified_by"] = sorted(set(node_obj.get("verified_by", [])) | set(sorted_verified))
+            if sorted_async:
+                node_obj["async_peers"] = sorted(set(node_obj.get("async_peers", [])) | set(sorted_async))
+            if sorted_contra:
+                node_obj["contradictions"] = sorted(set(node_obj.get("contradictions", [])) | set(sorted_contra))
+
         risk_entry: dict[str, Any] = {
             "node_id": primary_node,
             "tier": tier,
             "fan_in": fan_in,
-            "verified_by": sorted(verified_by),
-            "async_peers": sorted(async_peers),
-            "contradictions": sorted(contradictions),
             "gate": gate,
         }
         if debt_items:
@@ -762,12 +937,34 @@ def cmd_compile(args: argparse.Namespace) -> int:
         if ownership:
             risk_entry["ownership"] = ownership
 
-        risk_files[src_path] = risk_entry
+        # Sparse omission: omit low-signal standard entries unless --full-index
+        is_low_signal = (
+            tier == "standard"
+            and gate == GATE_STANDARD
+            and fan_in < 2
+            and not debt_items
+            and not sorted_async
+            and not sorted_contra
+            and not candidate_pbs
+            and not ownership
+        )
+        if full_index or not is_low_signal:
+            risk_files[src_path] = risk_entry
 
     ops_dir.mkdir(parents=True, exist_ok=True)
     (ops_dir / "impossibles").mkdir(parents=True, exist_ok=True)
+    risk_payload = {
+        "version": 2,
+        "nodes": risk_nodes,
+        "files": risk_files,
+        "summary": {
+            "total_mapped_files": total_code_files,
+            "indexed_files": len(risk_files),
+            "omitted_standard": total_code_files - len(risk_files),
+        },
+    }
     risk_index_path.write_text(
-        json.dumps({"version": 1, "files": risk_files}, separators=(",", ":")) + "\n",
+        json.dumps(risk_payload, separators=(",", ":")) + "\n",
         encoding="utf-8",
     )
 
@@ -785,13 +982,17 @@ def cmd_compile(args: argparse.Namespace) -> int:
             pass
 
     traps: list[dict[str, Any]] = []
+    prose_only_docs: list[str] = []
     patterns_dir = docs_dir / "patterns"
     if patterns_dir.is_dir():
         for pat_md in sorted(patterns_dir.glob("*.md")):
-            for trap in _parse_traps_from_pattern(pat_md, docs_dir):
+            parsed, prose_only = _parse_traps_from_pattern(pat_md, docs_dir)
+            if prose_only:
+                prose_only_docs.append(_rel_posix(pat_md, docs_dir))
+            for trap in parsed:
                 prev = existing_by_key.get((trap["source_doc"], trap["trap"]))
                 if prev:
-                    if "pattern_regex" in prev:
+                    if "pattern_regex" in prev and "pattern_regex" not in trap:
                         trap["pattern_regex"] = prev["pattern_regex"]
                     if prev.get("severity") in {"warn", "block"}:
                         trap["severity"] = prev["severity"]
@@ -802,6 +1003,14 @@ def cmd_compile(args: argparse.Namespace) -> int:
                     if isinstance(prev.get("scan_removed"), bool):
                         trap["scan_removed"] = prev["scan_removed"]
                 traps.append(trap)
+    if prose_only_docs:
+        print(
+            "FAIL: ## Do-Not-Copy Traps must be a Markdown table (found prose-only in: "
+            + ", ".join(prose_only_docs)
+            + ")",
+            file=sys.stderr,
+        )
+        return 1
 
     tripwires_path.write_text(
         json.dumps({"version": 1, "tripwires": traps}, separators=(",", ":")) + "\n",
@@ -828,6 +1037,8 @@ def cmd_compile(args: argparse.Namespace) -> int:
         for pat_md in sorted(patterns_dir.glob("*.md")):
             doc_hashes[_rel_posix(pat_md, repo_root)] = _sha256_file(pat_md)
     for md_file in sorted(docs_dir.rglob("*.md")):
+        if ".ops" in md_file.relative_to(docs_dir).parts:
+            continue
         rel = _rel_posix(md_file, repo_root)
         if rel not in doc_hashes:
             doc_hashes[rel] = _sha256_file(md_file)
@@ -1022,15 +1233,20 @@ def _validate_ops_json(ops_dir: Path) -> list[str]:
             if not isinstance(risk, dict) or not isinstance(risk.get("files"), dict):
                 errors.append("risk-index.json must be an object with 'files' dict")
             else:
-                required = {
-                    "node_id",
-                    "tier",
-                    "fan_in",
-                    "verified_by",
-                    "async_peers",
-                    "contradictions",
-                    "gate",
-                }
+                is_v2 = risk.get("version", 1) >= 2
+                required = (
+                    {"node_id", "tier", "fan_in", "gate"}
+                    if is_v2
+                    else {
+                        "node_id",
+                        "tier",
+                        "fan_in",
+                        "verified_by",
+                        "async_peers",
+                        "contradictions",
+                        "gate",
+                    }
+                )
                 for fpath, entry in risk["files"].items():
                     if not isinstance(entry, dict) or not required.issubset(entry.keys()):
                         errors.append(f"risk-index.json entry '{fpath}' missing required keys")
@@ -1343,7 +1559,9 @@ def cmd_tripwire(args: argparse.Namespace) -> int:
 
 def cmd_inspect(args: argparse.Namespace) -> int:
     ops_dir = Path(args.ops).resolve()
-    risk_files = json.loads((ops_dir / "risk-index.json").read_text(encoding="utf-8")).get("files", {})
+    risk_data = json.loads((ops_dir / "risk-index.json").read_text(encoding="utf-8"))
+    risk_files = risk_data.get("files", {})
+    risk_nodes = risk_data.get("nodes", {})
     traps = json.loads((ops_dir / "tripwires.json").read_text(encoding="utf-8")).get("tripwires", [])
     q = _norm_rel(args.query)
     hits = [
@@ -1356,7 +1574,12 @@ def cmd_inspect(args: argparse.Namespace) -> int:
         return 0
     for p, info in hits[: args.limit]:
         print(f"{p} | gate={info.get('gate')} tier={info.get('tier')} fan_in={info.get('fan_in')}")
-        for key in ("verified_by", "async_peers", "contradictions", "debt", "playbooks", "ownership"):
+        node_info = risk_nodes.get(info.get("node_id", ""), {}) if isinstance(risk_nodes, dict) else {}
+        for key in ("verified_by", "async_peers", "contradictions"):
+            vals = info.get(key) if info.get(key) is not None else node_info.get(key, [])
+            if vals:
+                print(f"  {key}: {vals}")
+        for key in ("debt", "playbooks", "ownership"):
             if info.get(key):
                 print(f"  {key}: {info[key]}")
     if len(hits) > args.limit:
@@ -1378,11 +1601,67 @@ def cmd_inspect(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_diff(args: argparse.Namespace) -> int:
+    repo_root = Path(args.root).resolve()
+    ops_dir = Path(args.ops).resolve()
+    risk_data = json.loads((ops_dir / "risk-index.json").read_text(encoding="utf-8"))
+    risk_files = risk_data.get("files", {})
+    risk_nodes = risk_data.get("nodes", {})
+    r = subprocess.run(["git", "-C", str(repo_root), "status", "--porcelain"], capture_output=True, text=True, check=False)
+    changed: list[str] = []
+    if r.returncode == 0:
+        for line in r.stdout.splitlines():
+            if len(line) > 3:
+                p = _norm_rel(line[3:].split(" -> ")[-1].strip())
+                if p and p not in changed:
+                    changed.append(p)
+    for p in changed:
+        info = risk_files.get(p)
+        if not info:
+            continue
+        node_info = risk_nodes.get(info.get("node_id", ""), {}) if isinstance(risk_nodes, dict) else {}
+        vby = info.get("verified_by") if info.get("verified_by") is not None else node_info.get("verified_by", [])
+        if info.get("gate") != GATE_STANDARD or info.get("tier") == "high" or info.get("debt"):
+            print(f"RISK [{info.get('gate')}/{info.get('tier')}] {p} (fan_in={info.get('fan_in')}, verified_by={len(vby)})")
+            if info.get("debt"):
+                print(f"  debt: {info['debt']}")
+    return cmd_tripwire(args)
+
+
+def _resolve_impossibles_dir(ops_dir: Path, state_dir_arg: str | None) -> Path:
+    import tempfile
+
+    if state_dir_arg:
+        return Path(state_dir_arg).resolve() / "impossibles"
+    env_state = os.environ.get("AGENT_OPS_STATE_DIR", "").strip()
+    if env_state:
+        return Path(env_state).resolve() / "impossibles"
+    candidates: list[Path] = []
+    if ".agents" not in ops_dir.parts:
+        candidates.append(ops_dir / "impossibles")
+    repo_root = _infer_repo_root(ops_dir)
+    candidates.append(repo_root / ".workbench" / "impossibles")
+    if ".agents" in ops_dir.parts:
+        candidates.append(ops_dir / "impossibles")
+    repo_slug = _slugify(repo_root.name) or "repo"
+    candidates.append(Path(tempfile.gettempdir()) / "agent-ops" / repo_slug / "impossibles")
+    for cand in candidates:
+        try:
+            cand.mkdir(parents=True, exist_ok=True)
+            probe = cand / ".write_probe"
+            probe.write_text("", encoding="utf-8")
+            probe.unlink()
+            return cand
+        except OSError:
+            continue
+    return ops_dir / "impossibles"
+
+
 def cmd_log_impossible(args: argparse.Namespace) -> int:
     from datetime import date
 
     ops_dir = Path(args.ops).resolve()
-    imp_dir = ops_dir / "impossibles"
+    imp_dir = _resolve_impossibles_dir(ops_dir, getattr(args, "state_dir", None))
     imp_dir.mkdir(parents=True, exist_ok=True)
     today = date.today().isoformat()
     slug = _slugify(args.slug or args.title) or "request"
@@ -1430,6 +1709,7 @@ def cmd_log_impossible(args: argparse.Namespace) -> int:
         return 1
     out_path.write_text(body, encoding="utf-8")
     print(f"Logged impossible request -> {out_path} (occurrences={occurrences})")
+    print(f"IMPOSSIBLE_REPORT slug={slug} status={status} category={args.category} occurrences={occurrences}")
     return 0
 
 
@@ -1455,20 +1735,32 @@ def build_parser() -> argparse.ArgumentParser:
     p_compile = sub.add_parser("compile", help="Compile risk-index, tripwires, and manifest")
     p_compile.add_argument("--docs", required=True, help="Path to docs directory")
     p_compile.add_argument("--source", required=True, help="Path to source root")
-    p_compile.add_argument("--out", required=True, help="Path to .agents/ops output directory")
+    p_compile.add_argument("--out", required=True, help="Path to docs/.ops output directory")
     p_compile.add_argument("--root", help="Optional repository root override")
+    p_compile.add_argument("--facts", help="Optional facts.json path from project-mapper facts")
+    p_compile.add_argument(
+        "--full-index",
+        action="store_true",
+        help="Include low-signal standard files in risk-index.json",
+    )
     p_compile.add_argument(
         "--emit-check",
         action="store_true",
-        help="Force emitting standalone .agents/ops/check.py regardless of size/regex thresholds",
+        help="Force emitting standalone docs/.ops/check.py regardless of size/regex thresholds",
     )
     p_compile.set_defaults(func=cmd_compile)
 
     p_inspect = sub.add_parser("inspect", help="Query risk-index.json and tripwires.json")
     p_inspect.add_argument("query", help="Path, substring, or glob pattern to inspect")
-    p_inspect.add_argument("--ops", default=".agents/ops", help="Path to .agents/ops directory")
+    p_inspect.add_argument("--ops", default="docs/.ops", help="Path to docs/.ops directory")
     p_inspect.add_argument("--limit", type=int, default=10, help="Max matching files to print")
     p_inspect.set_defaults(func=cmd_inspect)
+
+    p_diff = sub.add_parser("diff", help="Check changed git files against risk-index and tripwires")
+    p_diff.add_argument("--root", default=".", help="Path to repository root")
+    p_diff.add_argument("--ops", default="docs/.ops", help="Path to docs/.ops directory")
+    p_diff.add_argument("--diff-file", help="Optional unified diff file instead of git diff")
+    p_diff.set_defaults(func=cmd_diff)
 
     p_val = sub.add_parser("validate", help="Validate byte caps, receipts, and JSON artifacts")
     p_val.add_argument("--root", required=True, help="Path to repository root")
@@ -1496,8 +1788,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_sync.add_argument("--source", help="Optional source root override (defaults to --root)")
     p_sync.set_defaults(func=cmd_sync_manifest)
 
-    p_imp = sub.add_parser("log-impossible", help="Record an unhandleable request under .agents/ops/impossibles/")
-    p_imp.add_argument("--ops", default=".agents/ops", help="Path to .agents/ops directory")
+    p_imp = sub.add_parser("log-impossible", help="Record an unhandleable request under impossibles/")
+    p_imp.add_argument("--ops", default="docs/.ops", help="Path to docs/.ops directory")
+    p_imp.add_argument("--state-dir", help="Optional writable state directory override")
     p_imp.add_argument("--title", required=True, help="Short title of the unreachable request")
     p_imp.add_argument(
         "--category",

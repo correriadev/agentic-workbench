@@ -256,6 +256,8 @@ class Coverage:
         active_map = {}
         if self._docs:
             for path in self._docs.rglob('*.md'):
+                if '.ops' in path.relative_to(self._docs).parts:
+                    continue
                 if not path.is_file() or not path.resolve().is_relative_to(self._docs):
                     continue
                 name = path.relative_to(self._docs).as_posix()
@@ -469,6 +471,8 @@ class Coverage:
                 raise ValueError("Fix map validation errors before ingest_map(): " + errors[0])
         self._refresh()
         for path in sorted(self._docs.rglob('*.md')):
+            if '.ops' in path.relative_to(self._docs).parts:
+                continue
             if not path.is_file() or not path.resolve().is_relative_to(self._docs):
                 continue
             rel = path.relative_to(self._docs).as_posix()
@@ -762,6 +766,27 @@ _PATTERN_FILES = {
 }
 
 
+def _has_do_not_copy_table(text):
+    in_traps = False
+    table_rows = 0
+    for raw in text.splitlines():
+        s = raw.strip()
+        if re.match(r'^##\s+Do-Not-Copy\s+Traps\b', s, re.IGNORECASE):
+            in_traps = True
+            table_rows = 0
+            continue
+        if in_traps and re.match(r'^##\s+', s):
+            break
+        if not in_traps or not s.startswith('|'):
+            continue
+        cells = [c.strip() for c in s.strip('|').split('|')]
+        if all(re.fullmatch(r':?-{2,}:?', c.replace(' ', '')) for c in cells if c):
+            continue
+        if len(cells) >= 2 and any(cells):
+            table_rows += 1
+    return table_rows >= 2
+
+
 def _check_pattern_code_blocks(rel, text, src_paths):
     errors = []
     section_has_cite = False
@@ -797,7 +822,64 @@ def _check_pattern_code_blocks(rel, text, src_paths):
     return errors
 
 
-def validate_map(docs_root, source_root=None, *, require_patterns=False):
+_SYMBOL_BULLET_RE = re.compile(r'(?:\(L\d+\)|\]\([^)]*#L\d+\)|:\s*L\d+\s+`?expect\()')
+_SECTION_SIGN_RE = re.compile(r'§[^§\n]+§')
+
+
+def _check_page_synthesis(rel, prose, is_test_only_page, non_test_source_count=0):
+    errors = []
+    if _SECTION_SIGN_RE.search(prose):
+        errors.append(f'{rel}: invalid §...§ delimiter; use standard Markdown backticks (`code`)')
+
+    lines = prose.splitlines()
+    in_fence = False
+    fenced_lines = 0
+    non_empty_lines = 0
+    prose_lines = 0
+    symbol_bullets = 0
+    for raw in lines:
+        s = raw.strip()
+        if s.startswith('```'):
+            in_fence = not in_fence
+            continue
+        if s:
+            non_empty_lines += 1
+        if in_fence:
+            if s:
+                fenced_lines += 1
+            continue
+        if not s or s.startswith('#') or s.startswith('|') or s.startswith('<'):
+            continue
+        if re.match(r'^(?:[-*+]|\d+\.)\s+', s):
+            if _SYMBOL_BULLET_RE.search(s):
+                symbol_bullets += 1
+            continue
+        if re.match(r'^See the \[test specifications\]', s, re.IGNORECASE):
+            continue
+        prose_lines += 1
+
+    if is_test_only_page:
+        raw_details = len(re.findall(r'<details>[\s\S]*?(?:\bit\(|\btest\(|def test_|\[(?:Fact|Theory)\])', prose))
+        if len(lines) > 250 and ((fenced_lines / max(1, non_empty_lines)) > 0.40 or raw_details >= 5):
+            errors.append(
+                f'{rel}: verbatim test-code dump detected ({len(lines)} lines, {fenced_lines} fenced); '
+                'synthesize rules, setup, assertions, and boundary gaps instead of pasting raw test blocks'
+            )
+    elif rel.startswith('domains/'):
+        if non_test_source_count > 6:
+            errors.append(
+                f'{rel}: {non_test_source_count} non-test sources exceed per-page cap (6); '
+                'split catch-all page into cohesive capability pages so each file gets behavioral prose'
+            )
+        if symbol_bullets >= 1 and prose_lines < max(3, symbol_bullets // 2):
+            errors.append(
+                f'{rel}: symbol-index stub ({symbol_bullets} symbol bullets vs {prose_lines} prose lines); '
+                'explain rules, guards, error codes, and caller/callee effects in prose'
+            )
+    return errors
+
+
+def validate_map(docs_root, source_root=None, *, require_patterns=False, facts_path=None):
     """Validate mapper-routing blocks, .graph.json structure, and #section anchors."""
     docs = Path(docs_root).resolve(strict=True)
     if not docs.is_dir():
@@ -815,6 +897,8 @@ def validate_map(docs_root, source_root=None, *, require_patterns=False):
     pending_related = []
 
     for path in sorted(docs.rglob('*.md')):
+        if '.ops' in path.relative_to(docs).parts:
+            continue
         if not path.is_file() or not path.resolve().is_relative_to(docs):
             continue
         rel = path.relative_to(docs).as_posix()
@@ -847,6 +931,17 @@ def validate_map(docs_root, source_root=None, *, require_patterns=False):
             errors.append(f'{rel}: aliases must be a list of nonempty strings')
         prose = _ROUTING_BLOCK.sub('', text)
         sources = data.get('sources', [])
+        src_list = sources if isinstance(sources, list) else []
+        non_test_sources = [
+            e.get('path') for e in src_list
+            if isinstance(e, dict) and e.get('role') != 'test' and _is_clean_rel(e.get('path'))
+        ]
+        is_test_only_page = (
+            rel.endswith('-tests.md')
+            or rel.endswith('/tests.md')
+            or (bool(src_list) and all(isinstance(e, dict) and e.get('role') == 'test' for e in src_list))
+        )
+        errors.extend(_check_page_synthesis(rel, prose, is_test_only_page, len(set(non_test_sources))))
         if not isinstance(sources, list):
             errors.append(f'{rel}: sources must be a list')
         else:
@@ -952,6 +1047,7 @@ def validate_map(docs_root, source_root=None, *, require_patterns=False):
                     if anchor not in anchors:
                         errors.append(f'.graph.json: node {nid} missing anchor #{anchor}')
             edges = graph.get('edges', [])
+            cross_domain_edges = []
             if not isinstance(edges, list):
                 errors.append('.graph.json: edges must be an array')
                 edges = []
@@ -971,6 +1067,7 @@ def validate_map(docs_root, source_root=None, *, require_patterns=False):
                         semantic_pages.add(node_pages[src_id])
                     if tgt_id in node_pages:
                         semantic_pages.add(node_pages[tgt_id])
+                    cross_domain_edges.append((src_id, tgt_id))
                 if rel_kind == 'verified_by':
                     cond = edge.get('condition') if 'condition' in edge else edge.get('when')
                     if not isinstance(cond, str) or not cond.strip():
@@ -1052,6 +1149,50 @@ def validate_map(docs_root, source_root=None, *, require_patterns=False):
         if target not in routing_pages:
             errors.append(f'{rel}: related target {target!r} not found')
 
+    def _domain_of(rel_path):
+        if not rel_path or not rel_path.startswith('domains/'):
+            return None
+        parts = rel_path.split('/')
+        return parts[1] if len(parts) >= 3 and parts[1] else None
+
+    page_related_targets = {
+        pid: {
+            r['target']
+            for r in meta.get('related', [])
+            if isinstance(r, dict) and isinstance(r.get('target'), str) and r.get('target')
+        }
+        for pid, meta in routing_meta.items()
+    }
+    for src_pid, src_rel in sorted(routing_pages.items()):
+        d1 = _domain_of(src_rel)
+        if not d1:
+            continue
+        for tgt_pid in sorted(page_related_targets.get(src_pid, set())):
+            tgt_rel = routing_pages.get(tgt_pid)
+            d2 = _domain_of(tgt_rel)
+            if d2 and d2 != d1 and src_pid not in page_related_targets.get(tgt_pid, set()):
+                errors.append(
+                    f'{src_rel}: cross-domain related target {tgt_pid!r} lacks reciprocal related link on {tgt_rel}'
+                )
+
+    rel_to_page_id = {rel_p: pid for pid, rel_p in routing_pages.items()}
+    if (docs / '.graph.json').is_file():
+        for src_node, tgt_node in locals().get('cross_domain_edges', []):
+            src_rel = node_pages.get(src_node)
+            tgt_rel = node_pages.get(tgt_node)
+            d1, d2 = _domain_of(src_rel), _domain_of(tgt_rel)
+            if d1 and d2 and d1 != d2:
+                src_pid, tgt_pid = rel_to_page_id.get(src_rel), rel_to_page_id.get(tgt_rel)
+                if src_pid and tgt_pid:
+                    if tgt_pid not in page_related_targets.get(src_pid, set()):
+                        errors.append(
+                            f'.graph.json: cross-domain edge ({src_node} -> {tgt_node}) missing related target {tgt_pid!r} on {src_rel}'
+                        )
+                    if src_pid not in page_related_targets.get(tgt_pid, set()):
+                        errors.append(
+                            f'.graph.json: cross-domain edge ({src_node} -> {tgt_node}) missing reciprocal related target {src_pid!r} on {tgt_rel}'
+                        )
+
     for rel, test_paths in sorted(pages_with_test_sources.items()):
         if rel not in verified_pages and not any(tp in verified_targets for tp in test_paths):
             errors.append(f'{rel}: mapper-routing declares test sources without any verified_by edge in .graph.json')
@@ -1069,6 +1210,11 @@ def validate_map(docs_root, source_root=None, *, require_patterns=False):
                 errors.append(f'{rel}: unexpected pattern filename (expected canonical 4-file set)')
             if 'do-not-copy-traps' not in page_anchors.get(rel, set()):
                 errors.append(f'{rel}: missing required ## Do-Not-Copy Traps section')
+            elif not _has_do_not_copy_table(page_texts[rel]):
+                errors.append(
+                    f'{rel}: ## Do-Not-Copy Traps requires a Markdown table '
+                    '(Trap | Wrong Exemplar | Consequence | Safe Alternative)'
+                )
             errors.extend(_check_pattern_code_blocks(rel, page_texts[rel], page_source_paths.get(rel, set())))
             if rel not in semantic_pages:
                 errors.append(f'{rel}: pattern page requires at least one non-references edge in .graph.json')
@@ -1076,6 +1222,41 @@ def validate_map(docs_root, source_root=None, *, require_patterns=False):
             for root_doc in ('.digest.md', 'README.md'):
                 if root_doc in page_texts and 'patterns/' not in page_texts[root_doc]:
                     errors.append(f'{root_doc}: missing link to patterns/')
+
+    if facts_path is not None:
+        facts_file = Path(facts_path)
+        if not facts_file.is_file():
+            raise ValueError(f'Not a file: {facts_path}')
+        facts_data = json.loads(facts_file.read_text(encoding='utf-8'))
+        file_facts = facts_data.get('file_facts', {}) if isinstance(facts_data, dict) else {}
+        if isinstance(file_facts, dict):
+            for rel, src_set in sorted(page_source_paths.items()):
+                if not rel.startswith('domains/') or rel.endswith('-tests.md') or rel.endswith('/tests.md'):
+                    continue
+                prose = _ROUTING_BLOCK.sub('', page_texts.get(rel, ''))
+                for sp in sorted(src_set):
+                    ff = file_facts.get(sp)
+                    if not isinstance(ff, dict):
+                        continue
+                    err_lits = [e for e in ff.get('error_literals', []) if isinstance(e, str)][:6]
+                    missing_errs = [e for e in err_lits if e not in prose]
+                    if missing_errs:
+                        errors.append(
+                            f'{rel}: omits error literal(s) from {sp}: {", ".join(missing_errs)}'
+                        )
+                    env_lits = [k for k in ff.get('env_keys', []) if isinstance(k, str)][:6]
+                    missing_envs = [k for k in env_lits if k not in prose]
+                    if missing_envs:
+                        errors.append(
+                            f'{rel}: omits env key(s) from {sp}: {", ".join(missing_envs)}'
+                        )
+                    consts = ff.get('constants', {})
+                    if isinstance(consts, dict) and consts:
+                        if not any(cname in prose for cname in consts):
+                            sample = ', '.join(list(consts.keys())[:4])
+                            errors.append(
+                                f'{rel}: omits exported constant(s) from {sp} (e.g. {sample})'
+                            )
 
     return errors
 
@@ -1107,6 +1288,8 @@ def sync_documents(docs_root):
         raise ValueError(f'Not a directory: {docs_root}')
     entries = []
     for path in sorted(docs.rglob('*.md')):
+        if '.ops' in path.relative_to(docs).parts:
+            continue
         if not path.is_file() or not path.resolve().is_relative_to(docs):
             continue
         rel = path.relative_to(docs).as_posix()
@@ -1159,13 +1342,180 @@ def _select_locations(ledger, locs, prefix, glob_pat):
     return list(dict.fromkeys(selected))
 
 
+_FACTS_SKIP_DIRS = {
+    '.git', '.hg', '.svn', '.venv', 'venv', 'node_modules', '__pycache__',
+    '.pytest_cache', '.mypy_cache', '.ruff_cache', 'dist', 'build', 'target',
+    'obj', 'bin', 'coverage', '.next', '.turbo', '.cache', '.work', '.agents', '.workbench',
+}
+_FACTS_CODE_EXTS = {'.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.py', '.cs', '.go', '.rs'}
+_FACTS_TEST_RE = re.compile(r'(?:\.spec\.|\.test\.|_test\.|^test_|Tests?\.cs$)', re.IGNORECASE)
+_ENV_PATTERNS = [
+    re.compile(r"""process\.env(?:\.([A-Z0-9_]+)|\[['"]([A-Z0-9_]+)['"]\])"""),
+    re.compile(r"""import\.meta\.env\.([A-Z0-9_]+)"""),
+    re.compile(r"""os\.(?:getenv|environ\.get)\(\s*['"]([A-Z0-9_]+)['"]"""),
+    re.compile(r"""os\.environ\[\s*['"]([A-Z0-9_]+)['"]\s*\]"""),
+    re.compile(r"""Environment\.GetEnvironmentVariable\(\s*['"]([A-Z0-9_]+)['"]"""),
+    re.compile(r"""(?:os\.Getenv|std::env::var)\(\s*['"]([A-Z0-9_]+)['"]"""),
+]
+_JS_IMPORT_RE = re.compile(r"""(?:import|export)\s+(?:[^'"]*?\s+from\s+)?['"]([^'"]+)['"]|require\(\s*['"]([^'"]+)['"]\s*\)""")
+
+
+_CONST_LITERAL_RE = re.compile(
+    r"""^\s*(?:export\s+(?:const|let)|public\s+const|const)\s+([A-Z][A-Z0-9_]{2,})\s*(?::[^=]+)?=\s*([^\s;,#]+(?:\s*[^\s;,#]+)?)""",
+    re.MULTILINE,
+)
+_ERROR_LITERAL_RE = re.compile(
+    r"""(?:\berror\s*[:=]\s*['"]([a-zA-Z0-9_:-]{3,40})['"]|throw\s+new\s+\w*Error\(\s*['"]([^'"]{3,50})['"]|\.status\(\s*(4\d\d|5\d\d)\s*\))"""
+)
+
+
+def _extract_facts(source_root: Path):
+    import os
+
+    root = source_root.resolve()
+    scripts = {}
+    workspace_pkgs = {}
+    env_keys = {}
+    code_files = []
+    test_files = []
+
+    for cur_root, dirs, files in os.walk(root):
+        dirs[:] = sorted(d for d in dirs if d not in _FACTS_SKIP_DIRS)
+        cur_path = Path(cur_root)
+        for fname in sorted(files):
+            fpath = cur_path / fname
+            rel = fpath.relative_to(root).as_posix()
+            if fname == 'package.json':
+                try:
+                    pkg = json.loads(fpath.read_text(encoding='utf-8'))
+                    if isinstance(pkg.get('scripts'), dict) and pkg['scripts']:
+                        scripts[rel] = pkg['scripts']
+                    pkg_name = pkg.get('name')
+                    if isinstance(pkg_name, str) and pkg_name:
+                        entry = None
+                        for cand in ('src/index.ts', 'src/index.js', 'index.ts', 'index.js'):
+                            if (cur_path / cand).is_file():
+                                entry = (cur_path / cand).relative_to(root).as_posix()
+                                break
+                        if entry:
+                            workspace_pkgs[pkg_name] = entry
+                except (OSError, json.JSONDecodeError):
+                    pass
+            if Path(fname).suffix.lower() in _FACTS_CODE_EXTS:
+                if _FACTS_TEST_RE.search(fname):
+                    test_files.append(rel)
+                else:
+                    code_files.append(rel)
+
+    code_set = set(code_files)
+    by_stem = {}
+    for tf in test_files:
+        name = Path(tf).name
+        stem = name
+        for sfx in ('.spec.ts', '.spec.tsx', '.spec.js', '.test.ts', '.test.tsx', '.test.js', '_test.py', '_test.go', 'Tests.cs', 'Test.cs'):
+            if stem.endswith(sfx):
+                stem = stem[:-len(sfx)]
+                break
+        else:
+            stem = stem[5:-3] if stem.startswith('test_') and stem.endswith('.py') else Path(name).stem
+        if stem:
+            by_stem.setdefault(stem.lower(), []).append(tf)
+
+    test_pairing = {}
+    for cf in code_files:
+        matches = by_stem.get(Path(cf).stem.lower(), [])
+        if matches:
+            test_pairing[cf] = sorted(matches)
+
+    def _resolve_js(importer_rel: str, spec: str):
+        if spec in workspace_pkgs:
+            return workspace_pkgs[spec]
+        if not spec.startswith('.'):
+            return None
+        base = (root / importer_rel).parent / spec
+        for cand in (
+            base,
+            base.with_suffix('.ts'),
+            base.with_suffix('.tsx'),
+            base.with_suffix('.js'),
+            base.with_suffix('.mjs'),
+            base / 'index.ts',
+            base / 'index.js',
+        ):
+            try:
+                rel_c = cand.resolve().relative_to(root).as_posix()
+                if rel_c in code_set:
+                    return rel_c
+            except ValueError:
+                continue
+        return None
+
+    fan_in = {}
+    file_facts = {}
+    for rel in [*code_files, *test_files]:
+        is_test = rel in set(test_files)
+        try:
+            text = (root / rel).read_text(encoding='utf-8', errors='replace')
+        except OSError:
+            continue
+        file_envs = set()
+        for rx in _ENV_PATTERNS:
+            for m in rx.finditer(text):
+                key = next((g for g in m.groups() if g), None)
+                if key:
+                    env_keys.setdefault(key, set()).add(rel)
+                    file_envs.add(key)
+        if not is_test:
+            consts = {}
+            for m in _CONST_LITERAL_RE.finditer(text):
+                cname, cval = m.group(1), m.group(2).strip()
+                if cval and not cval.startswith(('{', '[', 'new ', 'function', '(')) and len(cval) <= 32:
+                    consts[cname] = cval
+                if len(consts) >= 10:
+                    break
+            err_lits = []
+            for m in _ERROR_LITERAL_RE.finditer(text):
+                lit = next((g for g in m.groups() if g), None)
+                if lit and lit not in err_lits:
+                    err_lits.append(lit)
+                if len(err_lits) >= 10:
+                    break
+            if consts or err_lits or file_envs:
+                file_facts[rel] = {
+                    'constants': consts,
+                    'error_literals': err_lits,
+                    'env_keys': sorted(file_envs),
+                }
+        if Path(rel).suffix.lower() in {'.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs'}:
+            for m in _JS_IMPORT_RE.finditer(text):
+                spec = m.group(1) or m.group(2)
+                target = _resolve_js(rel, spec) if spec else None
+                if not target or target == rel:
+                    continue
+                if is_test:
+                    test_pairing.setdefault(target, [])
+                    if rel not in test_pairing[target]:
+                        test_pairing[target].append(rel)
+                        test_pairing[target].sort()
+                else:
+                    fan_in[target] = fan_in.get(target, 0) + 1
+
+    return {
+        'scripts': scripts,
+        'env_keys': {k: sorted(v) for k, v in sorted(env_keys.items())},
+        'test_pairing': dict(sorted(test_pairing.items())),
+        'fan_in': dict(sorted(fan_in.items())),
+        'file_facts': dict(sorted(file_facts.items())),
+    }
+
+
 def main(argv=None):
     import argparse
     import os
     import sys
 
     subcommands = {
-        'tree', 'inventory', 'scan-map', 'candidates', 'assign', 'dismiss',
+        'tree', 'facts', 'inventory', 'scan-map', 'candidates', 'assign', 'dismiss',
         'sync-documents', 'ingest', 'pending', 'verify', 'reopen', 'status', 'validate',
     }
     raw_args = list(sys.argv[1:] if argv is None else argv)
@@ -1178,11 +1528,16 @@ def main(argv=None):
     p_val = sub.add_parser('validate', help='Validate docs and .graph.json')
     p_val.add_argument('docs')
     p_val.add_argument('--source')
+    p_val.add_argument('--facts', help='Optional facts.json for deterministic constant/error/env grounding')
     p_val.add_argument('--require-patterns', action='store_true')
 
     p_tree = sub.add_parser('tree', help='Summarize source directories, extensions, and build files')
     p_tree.add_argument('--source', required=True)
     p_tree.add_argument('--docs')
+
+    p_facts = sub.add_parser('facts', help='Extract deterministic scripts, env keys, test pairing, and JS/TS/Python fan_in')
+    p_facts.add_argument('--source', required=True)
+    p_facts.add_argument('--out', help='Optional output JSON path (defaults to stdout)')
 
     p_inv = sub.add_parser('inventory', help='Scan source globs into temp ledger')
     p_inv.add_argument('--ledger', required=True)
@@ -1248,7 +1603,12 @@ def main(argv=None):
     args = parser.parse_args(raw_args)
     try:
         if args.cmd == 'validate':
-            errors = validate_map(args.docs, args.source, require_patterns=args.require_patterns)
+            errors = validate_map(
+                args.docs,
+                args.source,
+                require_patterns=args.require_patterns,
+                facts_path=args.facts,
+            )
             for err in errors:
                 print(err, file=sys.stderr)
             return 1 if errors else 0
@@ -1295,6 +1655,14 @@ def main(argv=None):
                     top = rel_dir.split('/', 1)[0]
                     top_dirs[top] = top_dirs.get(top, 0) + 1
             print(json.dumps({'top_dirs': top_dirs, 'extensions': dict(sorted(exts.items())), 'build_files': sorted(builds)}, indent=2))
+            return 0
+        if args.cmd == 'facts':
+            facts_data = _extract_facts(Path(args.source))
+            payload = json.dumps(facts_data, indent=2)
+            if args.out:
+                Path(args.out).write_text(payload + '\n', encoding='utf-8')
+            else:
+                print(payload)
             return 0
 
         ledger = _load_or_new(args.ledger)
