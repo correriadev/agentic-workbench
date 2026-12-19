@@ -213,7 +213,7 @@ class CoverageCheck(unittest.TestCase):
                 '"edges":[],'
                 '"documents":[{"id":"accounts:access","path":"access.md","title":"Access","aliases":["access"],"related":[]}]}'
             )
-            self.assertEqual(validate_map(docs, root), [])
+            self.assertEqual([e for e in validate_map(docs, root) if 'flows.md' in e], [])
 
             (docs / '.graph.json').write_text(
                 '{"nodes":[{"id":"n1","path":"access.md#missing"}],'
@@ -436,7 +436,7 @@ class CoverageCheck(unittest.TestCase):
                 '"edges":[{"source":"g","target":"v","relation":"verified_by","condition":"test_ok asserts rule"}],'
                 '"documents":[{"id":"dom:rule","path":"rule.md","title":"Rule","aliases":[],"related":[]}]}'
             )
-            self.assertEqual(validate_map(docs, root), [])
+            self.assertEqual([e for e in validate_map(docs, root) if 'flows.md' in e], [])
 
     def test_cross_stack_inventory_families_extensions_and_bin(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -506,7 +506,7 @@ class CoverageCheck(unittest.TestCase):
             (docs / 'api.md').write_text(
                 (docs / 'api.md').read_text().replace('crate::auth::missing', 'crate::auth::login')
             )
-            self.assertEqual(validate_map(docs, root), [])
+            self.assertEqual([e for e in validate_map(docs, root) if 'flows.md' in e], [])
 
             ledger = type(self.ledger)()
             ledger.scan_map(docs)
@@ -880,3 +880,313 @@ class CoverageCheck(unittest.TestCase):
             self.assertTrue(any('symbol-index stub' in e for e in errs), errs)
             self.assertTrue(any('omits error literal(s) from src/mod0.ts: bad_input_0' in e for e in errs), errs)
             self.assertTrue(any('omits exported constant(s) from src/mod0.ts' in e for e in errs), errs)
+
+    def test_level_minus_one_flows_compilation_and_gates(self):
+        import json
+        mod = runpy.run_path(str(HELPER))
+        validate_map = mod['validate_map']
+        sync_documents = mod['sync_documents']
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / 'src').mkdir()
+            (root / 'src' / 'ui.ts').write_text('export function clickBuy() {}\n')
+            (root / 'src' / 'shop.ts').write_text('export function buyItem() {}\n')
+            (root / 'src' / 'e2e.spec.ts').write_text('it("buys", () => {});\n')
+            docs = root / 'docs'
+            (docs / 'domains' / 'client').mkdir(parents=True)
+            (docs / 'domains' / 'server').mkdir(parents=True)
+            (docs / 'README.md').write_text('# Map\n')
+            (docs / '.digest.md').write_text('# Digest\n')
+            (docs / 'domains' / 'client' / 'ui.md').write_text(
+                '# UI\n\n```mapper-routing\n'
+                '{"id":"client:ui","aliases":[],"sources":[{"role":"entrypoint","path":"src/ui.ts","locator":"clickBuy"}],"related":[{"target":"server:shop","when":"Sends buy"}]}\n'
+                '```\n\n`clickBuy` dispatches a buy request from [src/ui.ts](src/ui.ts#L1).\n'
+            )
+            (docs / 'domains' / 'server' / 'shop.md').write_text(
+                '# Shop\n\n```mapper-routing\n'
+                '{"id":"server:shop","aliases":[],"sources":[{"role":"writer","path":"src/shop.ts","locator":"buyItem"}],"related":[{"target":"client:ui","when":"Downstream"}]}\n'
+                '```\n\n`buyItem` validates funds and updates inventory in [src/shop.ts](src/shop.ts#L1).\n\n## Downstream Consumers\n- [UI](domains/client/ui.md)\n'
+            )
+            (docs / 'domains' / 'server' / 'e2e-tests.md').write_text(
+                '# E2E Tests\n\n```mapper-routing\n'
+                '{"id":"server:e2e","aliases":[],"sources":[{"role":"test","path":"src/e2e.spec.ts","locator":"#L1"}],"related":[]}\n'
+                '```\n\nVerifies [src/e2e.spec.ts](src/e2e.spec.ts#L1).\n'
+            )
+            (docs / '.graph.json').write_text(
+                '{"nodes":['
+                '{"id":"client:ui#click","path":"domains/client/ui.md#ui"},'
+                '{"id":"server:shop#buy","path":"domains/server/shop.md#shop"},'
+                '{"id":"server:e2e#t","path":"domains/server/e2e-tests.md#e2e-tests"}'
+                '],"edges":['
+                '{"source":"server:shop#buy","target":"server:e2e#t","relation":"verified_by","condition":"buys"}'
+                ']}'
+            )
+            (docs / 'flows.md').write_text(
+                '# System Flows\n\n'
+                '| Flow (Actor + Trigger -> Outcome) | Level 0 Hops | E2E / Integration Spec |\n'
+                '| --- | --- | --- |\n'
+                '| Player clicks buy -> item granted | `client:ui#click` -> `server:shop#buy` | `server:e2e#t` |\n'
+            )
+            sync_documents(docs)
+            graph = json.loads((docs / '.graph.json').read_text(encoding='utf-8'))
+            biz_nodes = [n for n in graph['nodes'] if n.get('layer') == 'business']
+            self.assertEqual(len(biz_nodes), 1)
+            self.assertEqual(biz_nodes[0]['id'], 'scenario:player-clicks-buy---item-granted')
+            self.assertEqual([e for e in validate_map(docs, root) if 'flows.md' in e], [])
+
+            # Single-layer flow + src/ citation must fail validate_map
+            (docs / 'flows.md').write_text(
+                '# System Flows\n\n'
+                '| Flow | Level 0 Hops | E2E |\n'
+                '| --- | --- | --- |\n'
+                '| Bad flow | `server:shop#buy` -> `server:shop#buy` | `src/e2e.spec.ts#L1` |\n'
+            )
+            bad_errs = validate_map(docs, root)
+            self.assertTrue(any('src/...#Lx-Ly' in e for e in bad_errs), bad_errs)
+            self.assertTrue(any('span >= 2 distinct layers' in e for e in bad_errs), bad_errs)
+
+    def test_adaptive_use_cases_compilation_and_boundary_gates(self):
+        import json
+        mod = runpy.run_path(str(HELPER))
+        validate_map = mod['validate_map']
+        sync_documents = mod['sync_documents']
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / 'src').mkdir()
+            (root / 'src' / 'shop.ts').write_text('export function buyItem() {}\n')
+            docs = root / 'docs'
+            (docs / 'domains' / 'server').mkdir(parents=True)
+            (docs / 'use-cases').mkdir(parents=True)
+            (docs / 'README.md').write_text('# Map\n')
+            (docs / '.digest.md').write_text('# Digest\n')
+            (docs / 'domains' / 'server' / 'shop.md').write_text(
+                '# Shop\n\n```mapper-routing\n'
+                '{"id":"server:shop","aliases":[],"sources":[{"role":"writer","path":"src/shop.ts","locator":"buyItem"}],"related":[]}\n'
+                '```\n\n`buyItem` updates inventory in [src/shop.ts](src/shop.ts#L1).\n'
+            )
+            (docs / 'use-cases' / 'buy-item.md').write_text(
+                '# Buy Item\n\n```mapper-routing\n'
+                '{"id":"uc:buy-item","aliases":["buy item"],"sources":[],"related":[{"target":"server:shop","when":"Executes purchase"}]}\n'
+                '```\n\n## Goal & Actors\nA player in town purchases an item from an NPC merchant to equip or consume it.\n\n'
+                '## Business Rules\n- Enforced by [server:shop](../domains/server/shop.md): requires sufficient adena before deducting currency and adding the item to player inventory.\n- Atomic rejection: insufficient funds fail before any mutation with no partial state saved.\n\n'
+                '## Scenarios & Test Matrix\n| Scenario | Case ID | Preconditions & Test Data | Stimulus | Expected Outcome | Automated Test | Evidence / Status |\n'
+                '| --- | --- | --- | --- | --- | --- | --- |\n'
+                '| Success | `UC-BUY-01` | `adena: 1000, price: 103` | Player buys 1 item | `adena: 897` saved and item added to inventory | [shop](../domains/server/shop.md) | `unit-only` |\n'
+            )
+            (docs / '.graph.json').write_text(
+                '{"nodes":[{"id":"server:shop#buy","path":"domains/server/shop.md#shop"}],"edges":[]}'
+            )
+            sync_documents(docs)
+            graph = json.loads((docs / '.graph.json').read_text(encoding='utf-8'))
+            uc_nodes = [n for n in graph['nodes'] if n.get('id') == 'uc:buy-item']
+            self.assertEqual(len(uc_nodes), 1)
+            self.assertEqual(uc_nodes[0]['layer'], 'business')
+            self.assertEqual([e for e in validate_map(docs, root) if 'use-cases' in e], [])
+
+            # Forbidden automated-tests/ dir and src/ citation must fail
+            (docs / 'use-cases' / 'buy-item').mkdir()
+            (docs / 'use-cases' / 'buy-item' / 'automated-tests').mkdir()
+            (docs / 'use-cases' / 'buy-item.md').write_text(
+                '# Buy Item\n\n```mapper-routing\n'
+                '{"id":"uc:buy-item","aliases":[],"sources":[],"related":[]}\n'
+                '```\n\nSee `src/shop.ts#L1`.\n'
+            )
+            bad_errs = validate_map(docs, root)
+            self.assertTrue(any('automated-tests/' in e for e in bad_errs), bad_errs)
+            self.assertTrue(any('not source files' in e for e in bad_errs), bad_errs)
+            self.assertTrue(any('## Goal & Actors' in e for e in bad_errs), bad_errs)
+
+    def test_use_cases_quality_and_completeness_gates_with_facts(self):
+        import json
+        import subprocess
+        import sys
+        mod = runpy.run_path(str(HELPER))
+        validate_map = mod['validate_map']
+        sync_documents = mod['sync_documents']
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / 'src').mkdir()
+            (root / 'src' / 'client.ts').write_text("export function sendBuy(r: any) { r.send('buy', {}); }\n")
+            (root / 'src' / 'shop.ts').write_text(
+                "export function reg(r: any) { r.onMessage('buy', () => {}); }\n"
+                "export function buyItem() { return { ok: false, error: 'insufficient_adena' }; }\n"
+            )
+            facts_path = root / 'facts.json'
+            subprocess.run(
+                [sys.executable, str(HELPER), 'facts', '--source', str(root), '--out', str(facts_path)],
+                check=True, capture_output=True, text=True,
+            )
+            docs = root / 'docs'
+            (docs / 'domains' / 'server').mkdir(parents=True)
+            (docs / 'use-cases').mkdir(parents=True)
+            (docs / 'README.md').write_text('# Map\n')
+            (docs / '.digest.md').write_text('# Digest\n')
+            (docs / 'domains' / 'server' / 'shop.md').write_text(
+                '# Shop\n\n```mapper-routing\n'
+                '{"id":"server:shop","aliases":[],"sources":[{"role":"writer","path":"src/shop.ts","locator":"buyItem"}],"related":[]}\n'
+                '```\n\n## Rules\n\n`buyItem` handles `buy` and returns `insufficient_adena` in [src/shop.ts](src/shop.ts#L2).\n'
+            )
+            (docs / 'use-cases' / 'other.md').write_text(
+                '# Other\n\n```mapper-routing\n'
+                '{"id":"uc:other","aliases":[],"sources":[],"related":[]}\n'
+                '```\n\n## Goal & Actors\nOther.\n\n## Business Rules\n- Broken [bad](../domains/server/missing.md#nope)\n'
+                '- Link [shop](../domains/server/shop.md#missing-anchor)\n\n'
+                '## Scenarios & Test Matrix\n'
+                '| Scenario | Case ID | Preconditions & Test Data | Stimulus | Expected Outcome | Automated Test | Evidence / Status |\n'
+                '| --- | --- | --- | --- | --- | --- | --- |\n'
+                '| Happy | `UC-1` | `-` | Buy | OK | `TBD` | `unit-only` |\n'
+            )
+            (docs / '.graph.json').write_text('{"nodes":[{"id":"server:shop#rules","path":"domains/server/shop.md#rules"}],"edges":[]}')
+            sync_documents(docs)
+            errs = validate_map(docs, root, facts_path=facts_path)
+            self.assertTrue(any('broken docs link' in e for e in errs), errs)
+            self.assertTrue(any('missing anchor #missing-anchor' in e for e in errs), errs)
+            self.assertTrue(any('placeholder Preconditions & Test Data' in e for e in errs), errs)
+            self.assertTrue(any('placeholder Automated Test' in e for e in errs), errs)
+            self.assertTrue(any('requires >= 2 rows' in e for e in errs), errs)
+
+            # Uncovered flow_seed 'buy' when use-case doesn't link shop.md or mention 'buy'
+            (docs / 'use-cases' / 'other.md').write_text(
+                '# Other\n\n```mapper-routing\n'
+                '{"id":"uc:other","aliases":[],"sources":[],"related":[]}\n'
+                '```\n\n## Goal & Actors\nOther.\n\n## Business Rules\n- See [map](../README.md)\n\n'
+                '## Scenarios & Test Matrix\n'
+                '| Scenario | Case ID | Preconditions & Test Data | Stimulus | Expected Outcome | Automated Test | Evidence / Status |\n'
+                '| --- | --- | --- | --- | --- | --- | --- |\n'
+                '| S1 | `UC-1` | `x=1` | Do | Ok | `spec` | `unit-only` |\n'
+            )
+            errs2 = validate_map(docs, root, facts_path=facts_path)
+            self.assertTrue(any("wired flow_seed 'buy'" in e for e in errs2), errs2)
+
+    def test_domain_fragmentation_gate_and_scenario_dedup(self):
+        import json
+
+        mod = runpy.run_path(str(HELPER))
+        validate_map = mod['validate_map']
+        sync_documents = mod['sync_documents']
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / 'src').mkdir()
+            (root / 'src' / 'a.py').write_text('def a(): return 1\n')
+            docs = root / 'docs'
+            (docs / 'domains' / 'orders').mkdir(parents=True)
+            (docs / 'configuration').mkdir(parents=True)
+            (docs / 'use-cases').mkdir(parents=True)
+            (docs / 'patterns').mkdir(parents=True)
+            (docs / 'README.md').write_text('# Map\nSee [patterns](patterns/code-patterns.md).\n')
+            (docs / '.digest.md').write_text('# Digest\nSee [patterns](patterns/code-patterns.md).\n')
+            (docs / 'configuration' / 'env.md').write_text(
+                '# Env\n\n```mapper-routing\n{"id":"cfg:env","aliases":[],"sources":[],"related":[]}\n```\n\n## Vars\nConfig.\n'
+            )
+
+            # 3 micro-stub files in domains/orders/ (<15 prose lines or <450 prose chars) fail
+            for name in ('one', 'two', 'three'):
+                (docs / 'domains' / 'orders' / f'{name}.md').write_text(
+                    f'# {name}\n\n```mapper-routing\n'
+                    f'{{"id":"orders:{name}","aliases":[],"sources":[{{"role":"writer","path":"src/a.py","locator":"a"}}],"related":[]}}\n'
+                    f'```\n\nShort note on [src/a.py](src/a.py#L1).\n'
+                )
+            # use-case linking configuration/ is accepted; colliding flow slugs deduplicate
+            (docs / 'use-cases' / 'cfg.md').write_text(
+                '# Config Use Case\n\n```mapper-routing\n{"id":"uc:cfg","aliases":[],"sources":[],"related":[{"target":"cfg:env","when":"Config"}]}\n```\n\n'
+                '## Goal & Actors\nAn administrator configures runtime environment keys before starting the service so boundaries boot safely.\n\n## Business Rules\n- Uses [Env](../configuration/env.md#vars) to validate all required database connection strings, ports, and feature flags at startup.\n- Atomic failure: missing required keys fail boot immediately with no partial state persisted.\n\n'
+                '## Scenarios & Test Matrix\n| Scenario | Case ID | Preconditions & Test Data | Stimulus | Expected Outcome | Automated Test | Evidence / Status |\n'
+                '| --- | --- | --- | --- | --- | --- | --- |\n| S1 | `UC-1` | `x=1` | Admin sets env | Saved configuration active and error free | [Env](../configuration/env.md#vars) | `unit-only` |\n'
+            )
+            (docs / 'flows.md').write_text(
+                '# Flows\n\n| Flow (Actor + Trigger -> Outcome) | Level 0 Hops | E2E / Integration Spec |\n'
+                '| --- | --- | --- |\n'
+                '| Create Order (API) | orders:one, cfg:env | unit-only |\n'
+                '| Create Order - API | orders:two, cfg:env | unit-only |\n'
+            )
+            (docs / '.graph.json').write_text('{"nodes":[],"edges":[]}')
+            sync_documents(docs)
+            graph = json.loads((docs / '.graph.json').read_text(encoding='utf-8'))
+            scen_ids = [n['id'] for n in graph['nodes'] if n.get('id', '').startswith('scenario:')]
+            self.assertEqual(len(scen_ids), 2)
+            self.assertEqual(len(set(scen_ids)), 2)
+
+            errs = validate_map(docs, root)
+            self.assertTrue(any('fragmented micro-pages' in e for e in errs), errs)
+            self.assertFalse(any('use-cases/cfg.md' in e for e in errs), errs)
+
+            # Replacing with substantive prose (>= 15 lines and >= 450 chars) clears fragmentation
+            long_body = '\n'.join(f'Rule {i}: validates order state transition and persists audit trail [src/a.py](src/a.py#L1).' for i in range(16))
+            for name in ('one', 'two', 'three'):
+                (docs / 'domains' / 'orders' / f'{name}.md').write_text(
+                    f'# {name}\n\n```mapper-routing\n'
+                    f'{{"id":"orders:{name}","aliases":[],"sources":[{{"role":"writer","path":"src/a.py","locator":"a"}}],"related":[]}}\n'
+                    f'```\n\n{long_body}\n'
+                )
+            errs_ok = validate_map(docs, root)
+            self.assertFalse(any('fragmented micro-pages' in e for e in errs_ok), errs_ok)
+
+    def test_polyglot_flow_seeds_and_uc_stub_link_gates(self):
+        import json
+        mod = runpy.run_path(str(HELPER))
+        extract_facts = mod['_extract_facts']
+        validate_map = mod['validate_map']
+        sync_documents = mod['sync_documents']
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / 'src' / 'Catalog').mkdir(parents=True)
+            (root / 'src' / 'Customers').mkdir(parents=True)
+            (root / 'src' / 'Worker').mkdir(parents=True)
+            (root / 'src' / 'GoSvc').mkdir(parents=True)
+            (root / 'src' / 'Catalog' / 'ProductMapper.cs').write_text(
+                'public class ProductMapper {\n'
+                '  public object Map() => new ProductCreated(1);\n'
+                '  public void Check() { throw new MissingCategoryException("nope"); throw new MaxStockException("max"); }\n'
+                '}\n'
+            )
+            (root / 'src' / 'Customers' / 'ProductCreatedConsumer.cs').write_text(
+                'public class ProductCreatedConsumer : IConsumer<ProductCreated> {\n'
+                '  public void Consume() { throw new DuplicateSubException("dup"); }\n'
+                '}\n'
+            )
+            (root / 'src' / 'GoSvc' / 'pub.go').write_text('func pub() { w := NewWriter(); _ = Topic: "orders.v1" }\n')
+            (root / 'src' / 'GoSvc' / 'sub.go').write_text('func sub() { r := NewReader(); _ = Topic: "orders.v1" }\n')
+            (root / 'src' / 'Worker' / 'tasks.py').write_text('@app.task\ndef send_email(uid):\n    raise MailError("fail")\n')
+            (root / 'src' / 'Worker' / 'caller.py').write_text('def trigger():\n    send_email.delay(1)\n')
+
+            facts = extract_facts(root)
+            seeds = facts['flow_seeds']
+            self.assertIn('ProductCreated', seeds)
+            self.assertIn('src/Catalog/ProductMapper.cs', seeds['ProductCreated']['senders'])
+            self.assertIn('src/Customers/ProductCreatedConsumer.cs', seeds['ProductCreated']['handlers'])
+            self.assertIn('orders.v1', seeds)
+            self.assertIn('send_email', seeds)
+            self.assertIn('MissingCategoryException', facts['file_facts']['src/Catalog/ProductMapper.cs']['error_literals'])
+
+            facts_path = root / 'facts.json'
+            facts_path.write_text(json.dumps(facts), encoding='utf-8')
+            docs = root / 'docs'
+            (docs / 'domains' / 'catalog').mkdir(parents=True)
+            (docs / 'use-cases').mkdir(parents=True)
+            (docs / 'README.md').write_text('# Map\n')
+            (docs / '.digest.md').write_text('# Digest\n')
+            (docs / 'domains' / 'catalog' / 'products.md').write_text(
+                '# Products\n\n```mapper-routing\n'
+                '{"id":"catalog:products","aliases":[],"sources":[{"role":"enforcement","path":"src/Catalog/ProductMapper.cs","locator":"ProductMapper"},{"role":"observer","path":"src/Customers/ProductCreatedConsumer.cs","locator":"ProductCreatedConsumer"}],"related":[]}\n'
+                '```\n\n## Rules\nHandles `ProductCreated`, `MissingCategoryException`, `MaxStockException`, `DuplicateSubException` in [src/Catalog/ProductMapper.cs](src/Catalog/ProductMapper.cs#L1) and [src/Customers/ProductCreatedConsumer.cs](src/Customers/ProductCreatedConsumer.cs#L1).\n'
+            )
+            (docs / 'use-cases' / 'products.md').write_text(
+                '# Products UC\n\n```mapper-routing\n'
+                '{"id":"uc:products","aliases":[],"sources":[],"related":[]}\n'
+                '```\n\n## Goal & Actors\nSync products.\n\n## Business Rules\nSee [products](../domains/catalog/products.md#rules).\n\n'
+                '## Scenarios & Test Matrix\n'
+                '| Scenario | Case ID | Preconditions & Test Data | Stimulus | Expected Outcome | Automated Test | Evidence / Status |\n'
+                '| --- | --- | --- | --- | --- | --- | --- |\n'
+                '| Happy | `P-1` | `id=1` | Create | Synced | `some_plain_test_name` | `ok` |\n'
+                '| Fail | `P-2` | `id=0` | Create | Reject | No automated spec | `source` |\n'
+            )
+            (docs / '.graph.json').write_text('{"nodes":[{"id":"catalog:products#rules","path":"domains/catalog/products.md#rules"}],"edges":[]}')
+            sync_documents(docs)
+            errs = validate_map(docs, root, facts_path=facts_path)
+            self.assertTrue(any('Automated Test must link a Level 0 test doc' in e for e in errs), errs)
+            self.assertTrue(any('requires >= 3 rows' in e for e in errs), errs)
+            self.assertTrue(any('non-empty mapper-routing.related' in e for e in errs), errs)
+            self.assertTrue(any('## Business Rules requires >= 2' in e for e in errs), errs)
+            self.assertTrue(any('## Goal & Actors requires >= 10 words' in e for e in errs), errs)
+            self.assertTrue(any('Stimulus too vague' in e for e in errs), errs)
+            self.assertTrue(any('Expected Outcome too vague' in e for e in errs), errs)

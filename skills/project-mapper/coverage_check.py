@@ -2,6 +2,7 @@
 
 import json
 from pathlib import Path
+import posixpath
 import re
 
 
@@ -24,6 +25,7 @@ _ROLES = {"entrypoint", "enforcement", "writer", "observer", "test"}
 _RELATIONS = {
     "requires", "governed_by", "publishes", "consumes",
     "implemented_by", "verified_by", "contradicts", "references",
+    "realized_by", "enforced_by", "triggers",
 }
 
 
@@ -1213,7 +1215,7 @@ def validate_map(docs_root, source_root=None, *, require_patterns=False, facts_p
             elif not _has_do_not_copy_table(page_texts[rel]):
                 errors.append(
                     f'{rel}: ## Do-Not-Copy Traps requires a Markdown table '
-                    '(Trap | Wrong Exemplar | Consequence | Safe Alternative)'
+                    '(Trap | Anti-Pattern | Safe Alternative | Evidence | Regex)'
                 )
             errors.extend(_check_pattern_code_blocks(rel, page_texts[rel], page_source_paths.get(rel, set())))
             if rel not in semantic_pages:
@@ -1222,6 +1224,164 @@ def validate_map(docs_root, source_root=None, *, require_patterns=False, facts_p
             for root_doc in ('.digest.md', 'README.md'):
                 if root_doc in page_texts and 'patterns/' not in page_texts[root_doc]:
                     errors.append(f'{root_doc}: missing link to patterns/')
+
+    if (docs / 'flows.md').is_file():
+        flows_path = docs / 'flows.md'
+        flows_text = flows_path.read_text(encoding='utf-8-sig')
+        if flows_path.stat().st_size > 4096:
+            errors.append(f'flows.md: exceeds 4096 B cap ({flows_path.stat().st_size} B)')
+        if re.search(r'(?:^|[\s`(/])(?:src|server/src|client/src|libs)/[^\s)`]+(?:#L\d+)?', flows_text):
+            errors.append('flows.md: Level -1 flows must link Level 0 docs/nodes, not source files (src/...#Lx-Ly)')
+        parsed_flows = _parse_flows_table(flows_text)
+        if not parsed_flows:
+            errors.append('flows.md: requires a Markdown table with | Flow | Level 0 Hops | E2E / Integration Spec |')
+        elif len(parsed_flows) > 15:
+            errors.append(f'flows.md: {len(parsed_flows)} flows exceed cap (15)')
+        else:
+            known_node_ids = set(node_pages.keys())
+            if (docs / '.graph.json').is_file():
+                try:
+                    g_obj = json.loads((docs / '.graph.json').read_text(encoding='utf-8-sig'))
+                    for n in g_obj.get('nodes', []):
+                        if isinstance(n, dict) and n.get('id'):
+                            known_node_ids.add(n['id'])
+                except json.JSONDecodeError:
+                    pass
+            for flow_name, hops, spec_ref in parsed_flows:
+                if len(hops) < 2:
+                    errors.append(f'flows.md: flow {flow_name!r} needs >= 2 Level 0 hops')
+                    continue
+                layers = set()
+                for hop in hops:
+                    resolved_id = _resolve_flow_ref(hop, known_node_ids, node_paths, routing_pages)
+                    if not resolved_id:
+                        errors.append(f'flows.md: flow {flow_name!r} unresolved Level 0 hop {hop!r}')
+                        continue
+                    rel_p = node_pages.get(resolved_id) or routing_pages.get(resolved_id, '')
+                    layer = _domain_of(rel_p) or (resolved_id.split(':', 1)[0] if ':' in resolved_id else '')
+                    if layer:
+                        layers.add(layer)
+                if len(layers) < 2:
+                    errors.append(
+                        f'flows.md: flow {flow_name!r} must span >= 2 distinct layers/domains (found {sorted(layers)})'
+                    )
+                if spec_ref and spec_ref.lower() not in {'unit-only', '-', '—', 'none', 'n/a'}:
+                    if not _resolve_flow_ref(spec_ref, known_node_ids, node_paths, routing_pages):
+                        errors.append(f'flows.md: flow {flow_name!r} unresolved E2E spec {spec_ref!r}')
+
+    if (docs / 'use-cases').is_dir():
+        uc_root = docs / 'use-cases'
+        for d in sorted(uc_root.rglob('*')):
+            if d.is_dir():
+                if d.name in {'automated-tests', 'evidences'}:
+                    errors.append(
+                        f'{d.relative_to(docs).as_posix()}: do not store automated-tests/ or evidences/ inside docs/use-cases/; link Level 0 tests or qa-scope runs instead'
+                    )
+                elif not any(d.iterdir()):
+                    errors.append(f'{d.relative_to(docs).as_posix()}: empty directory under use-cases/')
+        uc_pages = [r for r in sorted(page_texts) if r.startswith('use-cases/') and r.endswith('.md')]
+        if not uc_pages:
+            errors.append('use-cases/: directory exists without any .md pages')
+        for rel in uc_pages:
+            uc_text = page_texts[rel]
+            uc_prose = _ROUTING_BLOCK.sub('', uc_text)
+            if re.search(r'(?:^|[\s`(/])(?:src|server/src|client/src|libs)/[^\s)`]+(?:#L\d+)?', uc_prose):
+                errors.append(f'{rel}: Level -1 use-cases must link Level 0 docs/, not source files (src/...#Lx-Ly)')
+            if not any(tok in uc_text for tok in ('domains/', 'patterns/', 'architecture/', 'contracts/', 'infrastructure/', 'cross-cutting/', 'configuration/')):
+                errors.append(f'{rel}: Level -1 use-case page must link at least one Level 0 docs/ page')
+            is_primary_uc = (len(Path(rel).parts) == 2 and rel != 'use-cases/README.md') or rel.endswith('/use-case.md')
+            # Resolve Level 0 markdown links & #anchors
+            for _, link_target in re.findall(r'\[([^\]]+)\]\(([^)]+)\)', uc_prose):
+                lt = link_target.strip()
+                if lt.startswith(('http://', 'https://', 'mailto:', '#')):
+                    continue
+                target_path, _, anchor = lt.partition('#')
+                resolved = posixpath.normpath(posixpath.join(posixpath.dirname(rel), target_path))
+                if resolved.startswith(('domains/', 'patterns/', 'architecture/', 'contracts/', 'infrastructure/', 'cross-cutting/', 'configuration/', 'use-cases/')) or resolved in {'README.md', '.digest.md', 'flows.md'}:
+                    if resolved not in page_texts:
+                        errors.append(f'{rel}: broken docs link {link_target!r} -> {resolved}')
+                    elif anchor:
+                        norm_anchor = re.sub(r'-+', '-', anchor.lower())
+                        norm_anchors = {re.sub(r'-+', '-', a) for a in page_anchors.get(resolved, set())}
+                        if norm_anchor not in norm_anchors:
+                            errors.append(f'{rel}: missing anchor #{anchor} in {resolved}')
+            if is_primary_uc:
+                if len(Path(rel).parts) == 2 and len(uc_text.splitlines()) > 200:
+                    errors.append(f'{rel}: exceeds 200 lines ({len(uc_text.splitlines())}); split into use-cases/<uc>/use-case.md + scenarios/*.md')
+                uc_blocks = _ROUTING_BLOCK.findall(uc_text)
+                if uc_blocks:
+                    try:
+                        uc_meta = json.loads(uc_blocks[0])
+                        if isinstance(uc_meta, dict) and not uc_meta.get('related'):
+                            errors.append(f'{rel}: primary uc:* page must declare non-empty mapper-routing.related targets pointing to Level 0 docs')
+                    except json.JSONDecodeError:
+                        pass
+                anchors = {re.sub(r'-+', '-', a) for a in page_anchors.get(rel, set())}
+                if not any(a in anchors for a in ('goal', 'goal-actors', 'goal-and-actors', 'actors-and-goal')):
+                    errors.append(f'{rel}: missing required ## Goal & Actors section')
+                else:
+                    ga_lines = []
+                    in_ga = False
+                    for raw_l in uc_prose.splitlines():
+                        sl = raw_l.strip()
+                        if re.match(r'^##\s+(?:Goal|Actors)\b', sl, re.I):
+                            in_ga = True
+                            continue
+                        if in_ga and re.match(r'^##\s+', sl):
+                            break
+                        if in_ga and sl:
+                            ga_lines.append(sl)
+                    if sum(len(l.split()) for l in ga_lines) < 10:
+                        errors.append(f'{rel}: ## Goal & Actors requires >= 10 words (actor, trigger, and business outcome)')
+                if 'business-rules' not in anchors:
+                    errors.append(f'{rel}: missing required ## Business Rules section')
+                else:
+                    br_lines = []
+                    in_br = False
+                    for raw_l in uc_prose.splitlines():
+                        sl = raw_l.strip()
+                        if re.match(r'^##\s+Business\s+Rules\b', sl, re.I):
+                            in_br = True
+                            continue
+                        if in_br and re.match(r'^##\s+', sl):
+                            break
+                        if in_br and sl:
+                            br_lines.append(sl)
+                    br_text = ' '.join(br_lines)
+                    if len(br_lines) < 2 or len(br_text.split()) < 30:
+                        errors.append(f'{rel}: ## Business Rules requires >= 2 lines and >= 30 words (concrete invariants, side effects, and failure/support impact)')
+                    elif not re.search(r'\b(?:fail\w*|retry\w*|partial|uncompensated|compensat\w*|atomic\w*|support|investigat\w*|rollback|no state|no mutation)\b', br_text, re.I):
+                        errors.append(f'{rel}: ## Business Rules must state failure/support impact or atomic no-partial-state behavior')
+                if not any(a in anchors for a in ('scenarios', 'scenarios-test-matrix', 'scenarios-and-test-matrix', 'scenarios-verification-matrix', 'scenarios-and-verification-matrix')):
+                    errors.append(f'{rel}: missing required ## Scenarios & Test Matrix section')
+                else:
+                    matrix_rows = _parse_uc_matrix(uc_prose)
+                    if not matrix_rows:
+                        errors.append(f'{rel}: ## Scenarios & Test Matrix requires a Markdown table with >= 1 scenario row')
+                    else:
+                        bad_placeholders = {'', '-', '—', 'tbd', 'n/a', 'none'}
+                        _obs_rx = re.compile(
+                            r'(?:\b[245]\d\d\b|["\'`]|sav\w+|mark\w*|schedul\w*|issu\w*|rotat\w*|revok\w*|sen[dt]\w*|creat\w*|delet\w*|block\w*|skips?|without\s+\w+|no\s+(?:email|mutation|write|record|state)|read\s+model|error|not\s+found|required)',
+                            re.I,
+                        )
+                        for r_idx, row in enumerate(matrix_rows, 1):
+                            if len(row) < 6:
+                                errors.append(f'{rel}: scenario row {r_idx} has < 6 columns (expected Scenario | Case ID | Preconditions & Test Data | Stimulus | Expected Outcome | Automated Test | Evidence)')
+                                break
+                            if row[2].strip('` ').lower() in bad_placeholders:
+                                errors.append(f'{rel}: scenario row {r_idx} has placeholder Preconditions & Test Data ({row[2]!r})')
+                            elif len(row[2].split()) < 3 and not re.search(r'[=<>0-9]', row[2]):
+                                errors.append(f'{rel}: scenario row {r_idx} Preconditions & Test Data too vague ({row[2]!r}); state concrete preconditions/values (>= 3 words)')
+                            if row[3].strip('` ').lower() in bad_placeholders or len(row[3].split()) < 2:
+                                errors.append(f'{rel}: scenario row {r_idx} Stimulus too vague ({row[3]!r}); state actor + action (>= 2 words)')
+                            if row[4].strip('` ').lower() in bad_placeholders or len(row[4].split()) < 4 or not _obs_rx.search(row[4]):
+                                errors.append(f'{rel}: scenario row {r_idx} Expected Outcome too vague ({row[4]!r}); state >= 4 words with observable status/message/state effect')
+                            if row[5].strip('` ').lower() in bad_placeholders:
+                                errors.append(f'{rel}: scenario row {r_idx} has placeholder Automated Test ({row[5]!r})')
+                            elif not re.search(r'\[[^\]]+\]\([^)]+\)', row[5]) and not re.match(r'^(?:no automated spec|unverified)\b', row[5].strip('` '), re.I):
+                                errors.append(
+                                    f'{rel}: scenario row {r_idx} Automated Test must link a Level 0 test doc ([name](path#anchor)) or state "No automated spec..." ({row[5]!r})'
+                                )
 
     if facts_path is not None:
         facts_file = Path(facts_path)
@@ -1258,7 +1418,174 @@ def validate_map(docs_root, source_root=None, *, require_patterns=False, facts_p
                                 f'{rel}: omits exported constant(s) from {sp} (e.g. {sample})'
                             )
 
+        # Completeness gates for docs/use-cases/ against facts.json (flow_seeds + error_literals)
+        if (docs / 'use-cases').is_dir():
+            uc_pages = [r for r in sorted(page_texts) if r.startswith('use-cases/') and r.endswith('.md')]
+            all_uc_text = '\n'.join(page_texts[r] for r in uc_pages)
+            # Map each uc page to its linked Level 0 pages
+            uc_linked_docs = {}
+            all_linked_by_uc = set()
+            for rel in uc_pages:
+                linked = set()
+                uc_prose = _ROUTING_BLOCK.sub('', page_texts[rel])
+                for _, link_target in re.findall(r'\[([^\]]+)\]\(([^)]+)\)', uc_prose):
+                    tp = link_target.strip().partition('#')[0]
+                    if tp:
+                        res_p = posixpath.normpath(posixpath.join(posixpath.dirname(rel), tp))
+                        linked.add(res_p)
+                        all_linked_by_uc.add(res_p)
+                uc_linked_docs[rel] = linked
+                # Check error_literals scenario parity for primary use-case pages
+                is_primary_uc = (len(Path(rel).parts) == 2 and rel != 'use-cases/README.md') or rel.endswith('/use-case.md')
+                if is_primary_uc and linked:
+                    distinct_errs = set()
+                    for lp in linked:
+                        for sp in page_source_paths.get(lp, set()):
+                            ff = file_facts.get(sp)
+                            if isinstance(ff, dict) and ff.get('error_literals'):
+                                distinct_errs.update(e for e in ff['error_literals'] if isinstance(e, str))
+                    if distinct_errs:
+                        min_rows = min(max(2, len(distinct_errs)), 6)
+                        m_rows = _parse_uc_matrix(uc_prose)
+                        if len(m_rows) < min_rows:
+                            errors.append(
+                                f'{rel}: linked Level 0 docs have {len(distinct_errs)} error_literals; ## Scenarios & Test Matrix requires >= {min_rows} rows (happy + failure/rejection)'
+                            )
+
+            flow_seeds = facts_data.get('flow_seeds', {})
+            if isinstance(flow_seeds, dict):
+                for msg, seed in sorted(flow_seeds.items()):
+                    if not isinstance(seed, dict):
+                        continue
+                    if msg in all_uc_text:
+                        continue
+                    handlers = set(seed.get('handlers', []))
+                    covered_via_handler_doc = any(
+                        bool(handlers & page_source_paths.get(lp, set()))
+                        for lp in all_linked_by_uc
+                    )
+                    if not covered_via_handler_doc:
+                        errors.append(
+                            f'use-cases/: wired flow_seed {msg!r} ({", ".join(sorted(handlers))}) is not covered by any use-case page'
+                        )
+
+    # Per-domain-folder micro-stub fragmentation check
+    domain_stats = {}
+    for rel, text in sorted(page_texts.items()):
+        dom = _domain_of(rel)
+        if not dom or rel in pages_with_test_sources:
+            continue
+        body = _ROUTING_BLOCK.sub('', text)
+        prose_lines = 0
+        prose_chars = 0
+        fence = None
+        for raw in body.splitlines():
+            s = raw.strip()
+            if fence:
+                if s.startswith(fence):
+                    fence = None
+                continue
+            if s.startswith('```') or s.startswith('~~~'):
+                fence = '```' if s.startswith('```') else '~~~'
+                continue
+            if not s or s.startswith('#') or re.fullmatch(r'\|?[\s:\-|]+\|?', s):
+                continue
+            prose_lines += 1
+            prose_chars += len(s)
+        domain_stats.setdefault(dom, []).append((rel, prose_lines, prose_chars))
+
+    for dom, items in sorted(domain_stats.items()):
+        if len(items) < 3:
+            continue
+        micro = [rel for rel, pl, pc in items if pl < 15 or pc < 450]
+        if len(micro) >= 2 or len(micro) > len(items) / 2:
+            sample = ', '.join(micro[:3])
+            errors.append(
+                f'domains/{dom}/: fragmented micro-pages ({len(micro)}/{len(items)} have <15 prose lines or <450 prose chars, e.g. {sample}); merge into cohesive capability docs'
+            )
+
     return errors
+
+
+def _parse_uc_matrix(prose: str):
+    in_sec = False
+    headers = []
+    rows = []
+    for raw in prose.splitlines():
+        s = raw.strip()
+        if re.match(r'^##\s+Scenarios\b', s, re.IGNORECASE):
+            in_sec = True
+            headers = []
+            continue
+        if in_sec and re.match(r'^##\s+', s):
+            break
+        if not in_sec or not s.startswith('|'):
+            continue
+        cells = [c.strip() for c in s.strip('|').split('|')]
+        if all(re.fullmatch(r':?-{2,}:?', c.replace(' ', '')) for c in cells if c):
+            continue
+        if not headers:
+            headers = [c.lower() for c in cells]
+            continue
+        if any(cells):
+            rows.append(cells)
+    return rows
+
+
+def _clean_flow_token(raw: str) -> str:
+    s = raw.strip()
+    m = re.search(r'\[[^\]]+\]\(([^)]+)\)', s)
+    if m:
+        s = m.group(1).strip()
+    return s.strip('` ').lstrip('./')
+
+
+def _parse_flows_table(text: str):
+    rows = []
+    headers = []
+    for raw in text.splitlines():
+        s = raw.strip()
+        if not s.startswith('|'):
+            continue
+        cells = [c.strip() for c in s.strip('|').split('|')]
+        if all(re.fullmatch(r':?-{2,}:?', c.replace(' ', '')) for c in cells if c):
+            continue
+        if not headers:
+            headers = [c.lower() for c in cells]
+            continue
+        if len(cells) < 2 or not any(cells):
+            continue
+        flow_name = cells[0]
+        hops_raw = cells[1] if len(cells) > 1 else ''
+        spec_raw = cells[2] if len(cells) > 2 else ''
+        hops = [_clean_flow_token(p) for p in re.split(r'\s*(?:->|→|,)\s*', hops_raw) if _clean_flow_token(p)]
+        spec_ref = _clean_flow_token(spec_raw)
+        if flow_name:
+            rows.append((flow_name, hops, spec_ref))
+    return rows
+
+
+def _resolve_flow_ref(ref: str, node_ids: set, node_paths: dict, routing_pages: dict):
+    tok = _clean_flow_token(ref)
+    if not tok:
+        return None
+    if tok in node_ids:
+        return tok
+    if tok in routing_pages:
+        for nid in sorted(node_ids):
+            if nid == tok or nid.startswith(tok + '#'):
+                return nid
+        return tok
+    for nid, npath in sorted(node_paths.items()):
+        if npath == tok or npath.split('#', 1)[0] == tok:
+            return nid
+    for pid, rpath in sorted(routing_pages.items()):
+        if rpath == tok or rpath == tok.split('#', 1)[0]:
+            for nid in sorted(node_ids):
+                if nid == pid or nid.startswith(pid + '#'):
+                    return nid
+            return pid
+    return None
 
 
 def _extract_title(text, fallback):
@@ -1322,6 +1649,57 @@ def sync_documents(docs_root):
     else:
         graph = {'nodes': [], 'edges': []}
     graph['documents'] = entries
+
+    # Compile optional Level -1 docs/flows.md into business-layer nodes & edges
+    flows_path = docs / 'flows.md'
+    existing_nodes = [
+        n for n in graph.get('nodes', [])
+        if isinstance(n, dict) and n.get('layer') != 'business' and not str(n.get('id', '')).startswith(('scenario:', 'uc:'))
+    ]
+    existing_edges = [
+        e for e in graph.get('edges', [])
+        if isinstance(e, dict) and not str(e.get('source', '')).startswith(('scenario:', 'uc:'))
+    ]
+    node_ids_set = {n.get('id') for n in existing_nodes if n.get('id')}
+    node_paths_map = {n.get('id'): n.get('path', '') for n in existing_nodes if n.get('id')}
+    routing_map = {d['id']: d['path'] for d in entries}
+
+    # Compile optional Level -1 use-cases/ pages into business-layer uc:* nodes & realized_by edges
+    for doc in entries:
+        if doc['path'].startswith('use-cases/') and doc['id'].startswith('uc:'):
+            uid = doc['id']
+            existing_nodes.append({'id': uid, 'path': doc['path'], 'layer': 'business', 'title': doc['title']})
+            for rel_item in doc.get('related', []):
+                tgt = _resolve_flow_ref(rel_item.get('target', ''), node_ids_set, node_paths_map, routing_map)
+                if tgt and tgt in node_ids_set:
+                    existing_edges.append({'source': uid, 'target': tgt, 'relation': 'realized_by'})
+
+    if flows_path.is_file():
+        seen_sids = set()
+        for flow_name, hops, spec_ref in _parse_flows_table(flows_path.read_text(encoding='utf-8-sig')):
+            base_sid = f"scenario:{_slugify(flow_name)}"
+            sid = base_sid
+            idx = 2
+            while sid in seen_sids:
+                sid = f"{base_sid}-{idx}"
+                idx += 1
+            seen_sids.add(sid)
+            existing_nodes.append({'id': sid, 'path': 'flows.md', 'layer': 'business', 'title': flow_name})
+            for hop in hops:
+                tgt = _resolve_flow_ref(hop, node_ids_set, node_paths_map, routing_map)
+                if tgt and tgt in node_ids_set:
+                    existing_edges.append({'source': sid, 'target': tgt, 'relation': 'realized_by'})
+            if spec_ref and spec_ref.lower() not in {'unit-only', '-', '—', 'none', 'n/a'}:
+                spec_tgt = _resolve_flow_ref(spec_ref, node_ids_set, node_paths_map, routing_map)
+                if spec_tgt and spec_tgt in node_ids_set:
+                    existing_edges.append({
+                        'source': sid,
+                        'target': spec_tgt,
+                        'relation': 'verified_by',
+                        'condition': f'Verifies flow: {flow_name}',
+                    })
+    graph['nodes'] = existing_nodes
+    graph['edges'] = existing_edges
     graph_path.write_text(json.dumps(graph, separators=(',', ':'), ensure_ascii=False), encoding='utf-8')
     return len(entries)
 
@@ -1365,7 +1743,7 @@ _CONST_LITERAL_RE = re.compile(
     re.MULTILINE,
 )
 _ERROR_LITERAL_RE = re.compile(
-    r"""(?:\berror\s*[:=]\s*['"]([a-zA-Z0-9_:-]{3,40})['"]|throw\s+new\s+\w*Error\(\s*['"]([^'"]{3,50})['"]|\.status\(\s*(4\d\d|5\d\d)\s*\))"""
+    r"""(?:\berror\s*[:=]\s*['"]([a-zA-Z0-9_:-]{3,40})['"]|throw\s+new\s+\w*Error\(\s*['"]([^'"]{3,50})['"]|\.status\(\s*(4\d\d|5\d\d)\s*\)|throw\s+new\s+([A-Z]\w*Exception)\(|errors\.New\(\s*"([^"]{3,50})"\s*\)|raise\s+([A-Z]\w*(?:Error|Exception))\()"""
 )
 
 
@@ -1452,8 +1830,22 @@ def _extract_facts(source_root: Path):
 
     fan_in = {}
     file_facts = {}
+    flow_senders = {}
+    flow_handlers = {}
+    _send_re = re.compile(r"""\.send\(\s*['"]([a-zA-Z0-9_:-]{2,40})['"]""")
+    _recv_re = re.compile(r"""\.onMessage\(\s*['"]([a-zA-Z0-9_:-]{2,40})['"]""")
+    _cs_send_re = re.compile(
+        r"""(?:\.Publish(?:Async)?\(\s*(?:new\s+MessageEnvelope<\s*([A-Z]\w+)\s*>|new\s+([A-Z]\w+)\s*\()|\.(?:Publish|Send)<\s*([A-Z]\w+)\s*>\s*\(|\bnew\s+(?:[A-Za-z_]\w*\.)*([A-Z]\w*(?:Created|Updated|Deleted|Replenished|Registered|Completed|Failed|Cancelled|Event))\s*\()"""
+    )
+    _cs_recv_re = re.compile(r""":\s*(?:[A-Za-z_]\w*\.)*(?:IConsumer|IRequestHandler|INotificationHandler)<\s*([A-Z]\w+)\b""")
+    _go_send_re = re.compile(r"""\.(?:Publish|Send)\(\s*["']([a-zA-Z0-9_.:-]{2,60})["']|\bpb\.New([A-Z]\w+)Client\(""")
+    _go_recv_re = re.compile(r"""\.Subscribe\(\s*["']([a-zA-Z0-9_.:-]{2,60})["']|\bpb\.Register([A-Z]\w+)Server\(""")
+    _go_topic_re = re.compile(r"""\bTopic\s*:\s*["']([a-zA-Z0-9_.:-]{2,60})["']""")
+    _py_send_re = re.compile(r"""\.(?:send_task|apply_async)\(\s*['"]([a-zA-Z0-9_.:-]{2,60})['"]|\b([a-zA-Z0-9_]+)\.delay\(""")
+    _py_recv_re = re.compile(r"""@[a-zA-Z0-9_.]*\.task(?:\([^)]*\))?\s*\n\s*(?:async\s+)?def\s+([a-zA-Z0-9_]+)\(""")
     for rel in [*code_files, *test_files]:
         is_test = rel in set(test_files)
+        ext = Path(rel).suffix.lower()
         try:
             text = (root / rel).read_text(encoding='utf-8', errors='replace')
         except OSError:
@@ -1486,6 +1878,39 @@ def _extract_facts(source_root: Path):
                     'error_literals': err_lits,
                     'env_keys': sorted(file_envs),
                 }
+            if ext in {'.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs'}:
+                for m in _send_re.finditer(text):
+                    flow_senders.setdefault(m.group(1), set()).add(rel)
+                for m in _recv_re.finditer(text):
+                    flow_handlers.setdefault(m.group(1), set()).add(rel)
+            elif ext == '.cs':
+                for m in _cs_send_re.finditer(text):
+                    tok = next((g for g in m.groups() if g), None)
+                    if tok:
+                        flow_senders.setdefault(tok, set()).add(rel)
+                for m in _cs_recv_re.finditer(text):
+                    flow_handlers.setdefault(m.group(1), set()).add(rel)
+            elif ext == '.go':
+                for m in _go_send_re.finditer(text):
+                    tok = next((g for g in m.groups() if g), None)
+                    if tok:
+                        flow_senders.setdefault(tok, set()).add(rel)
+                for m in _go_recv_re.finditer(text):
+                    tok = next((g for g in m.groups() if g), None)
+                    if tok:
+                        flow_handlers.setdefault(tok, set()).add(rel)
+                for m in _go_topic_re.finditer(text):
+                    if re.search(r'\b(?:NewWriter|WriteMessages|Publish|Produce)\b', text):
+                        flow_senders.setdefault(m.group(1), set()).add(rel)
+                    if re.search(r'\b(?:NewReader|ReadMessage|Consume|Subscribe)\b', text):
+                        flow_handlers.setdefault(m.group(1), set()).add(rel)
+            elif ext == '.py':
+                for m in _py_send_re.finditer(text):
+                    tok = next((g for g in m.groups() if g), None)
+                    if tok:
+                        flow_senders.setdefault(tok, set()).add(rel)
+                for m in _py_recv_re.finditer(text):
+                    flow_handlers.setdefault(m.group(1), set()).add(rel)
         if Path(rel).suffix.lower() in {'.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs'}:
             for m in _JS_IMPORT_RE.finditer(text):
                 spec = m.group(1) or m.group(2)
@@ -1500,12 +1925,20 @@ def _extract_facts(source_root: Path):
                 else:
                     fan_in[target] = fan_in.get(target, 0) + 1
 
+    flow_seeds = {
+        msg: {
+            'senders': sorted(flow_senders[msg]),
+            'handlers': sorted(flow_handlers[msg]),
+        }
+        for msg in sorted(set(flow_senders) & set(flow_handlers))
+    }
     return {
         'scripts': scripts,
         'env_keys': {k: sorted(v) for k, v in sorted(env_keys.items())},
         'test_pairing': dict(sorted(test_pairing.items())),
         'fan_in': dict(sorted(fan_in.items())),
         'file_facts': dict(sorted(file_facts.items())),
+        'flow_seeds': flow_seeds,
     }
 
 
@@ -1535,7 +1968,7 @@ def main(argv=None):
     p_tree.add_argument('--source', required=True)
     p_tree.add_argument('--docs')
 
-    p_facts = sub.add_parser('facts', help='Extract deterministic scripts, env keys, test pairing, and JS/TS/Python fan_in')
+    p_facts = sub.add_parser('facts', help='Extract deterministic scripts, env keys, test pairing, and JS/TS fan_in')
     p_facts.add_argument('--source', required=True)
     p_facts.add_argument('--out', help='Optional output JSON path (defaults to stdout)')
 

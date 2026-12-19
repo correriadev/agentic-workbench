@@ -12,6 +12,7 @@ import re
 import subprocess
 import sys
 from typing import Any
+from typing import Any
 
 
 BYTE_CAPS = {
@@ -70,6 +71,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+from typing import Any
 
 
 def _norm(p: str) -> str:
@@ -102,7 +104,7 @@ def _default_ops_dir(explicit: str | None) -> Path:
 def _resolve_entry_lists(entry: dict[str, Any], nodes: dict[str, Any]) -> dict[str, list[str]]:
     node = nodes.get(entry.get("node_id", ""), {}) if isinstance(nodes, dict) else {}
     out: dict[str, list[str]] = {}
-    for key in ("verified_by", "async_peers", "contradictions"):
+    for key in ("verified_by", "async_peers", "contradictions", "flows"):
         vals = entry.get(key)
         if vals is None:
             vals = node.get(key, [])
@@ -115,22 +117,42 @@ def cmd_inspect(args: argparse.Namespace) -> int:
     risk_data = json.loads((ops / "risk-index.json").read_text(encoding="utf-8"))
     risk = risk_data.get("files", {})
     nodes = risk_data.get("nodes", {})
+    flows_map = risk_data.get("flows", {})
+    use_cases = risk_data.get("use_cases", {})
     traps = json.loads((ops / "tripwires.json").read_text(encoding="utf-8")).get("tripwires", [])
     q = _norm(args.query)
+    ql = q.lower()
+    flow_hits = [
+        (fid, ftitle)
+        for fid, ftitle in sorted(flows_map.items())
+        if ql in fid.lower() or ql in ftitle.lower()
+    ]
+    if flow_hits:
+        print("Matching Level -1 flows (docs/flows.md):")
+        for fid, ftitle in flow_hits[: args.limit]:
+            print(f"  {fid}: {ftitle}")
+            uc = use_cases.get(fid) if isinstance(use_cases, dict) else None
+            if isinstance(uc, dict):
+                print(f"    rules: {uc.get('rules', '')} ({uc.get('scenarios', 0)} scenarios, {uc.get('unverified', 0)} unverified) [docs/{uc.get('doc', '')}]")
     hits = [
         (p, info)
         for p, info in sorted(risk.items())
-        if q in _norm(p).lower() or q.lower() in _norm(p).lower() or _match(p, q)
+        if ql in _norm(p).lower() or _match(p, q)
     ]
     if not hits:
-        print(f"No high-signal mapped files matching {args.query!r} (standard files may be omitted; check docs/.digest.md).")
+        if not flow_hits:
+            print(f"No high-signal mapped files matching {args.query!r} (standard files may be omitted; check docs/.digest.md).")
         return 0
     for p, info in hits[: args.limit]:
         print(f"{p} | gate={info.get('gate')} tier={info.get('tier')} fan_in={info.get('fan_in')}")
         lists = _resolve_entry_lists(info, nodes)
-        for key in ("verified_by", "async_peers", "contradictions"):
+        for key in ("verified_by", "async_peers", "contradictions", "flows"):
             if lists[key]:
                 print(f"  {key}: {lists[key]}")
+        for fid in lists.get("flows", []):
+            uc = use_cases.get(fid) if isinstance(use_cases, dict) else None
+            if isinstance(uc, dict):
+                print(f"  uc: {fid} ({uc.get('scenarios', 0)} scenarios, {uc.get('unverified', 0)} unverified) — {uc.get('rules', '')} [docs/{uc.get('doc', '')}]")
         for key in ("debt", "playbooks", "ownership"):
             if info.get(key):
                 print(f"  {key}: {info[key]}")
@@ -168,8 +190,10 @@ def cmd_diff(args: argparse.Namespace) -> int:
         if not info:
             continue
         lists = _resolve_entry_lists(info, nodes)
-        if info.get("gate") != "standard" or info.get("tier") == "high" or info.get("debt"):
+        if info.get("gate") != "standard" or info.get("tier") == "high" or info.get("debt") or lists["flows"]:
             print(f"RISK [{info.get('gate')}/{info.get('tier')}] {p} (fan_in={info.get('fan_in')}, verified_by={len(lists['verified_by'])})")
+            if lists["flows"]:
+                print(f"  flows: {lists['flows']}")
             if info.get("debt"):
                 print(f"  debt: {info['debt']}")
     return cmd_tripwire(args)
@@ -371,9 +395,11 @@ def _slugify(text: str) -> str:
 
 
 def _github_anchor(heading: str) -> str:
-    cleaned = re.sub(r"`([^`]*)`", r"\1", heading.strip())
+    cleaned = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", heading.strip())
+    cleaned = re.sub(r"`([^`]*)`", r"\1", cleaned)
+    cleaned = re.sub(r"[*~]", "", cleaned)
     cleaned = re.sub(r"[^\w\s-]", "", cleaned.lower())
-    return re.sub(r"\s+", "-", cleaned).strip("-")
+    return cleaned.strip().replace(" ", "-")
 
 
 def _extract_heading_anchors(md_path: Path) -> set[str]:
@@ -444,6 +470,17 @@ def _parse_traps_from_pattern(md_path: Path, docs_dir: Path) -> tuple[list[dict[
             safe_alt = cells[2]
 
         trap_id = f"{md_path.stem}:{_slugify(trap_name)}"
+        ev_paths = [
+            _norm_rel(m)
+            for m in re.findall(r"([A-Za-z0-9_.\-/]+\.[A-Za-z0-9]+)", evidence)
+            if not _norm_rel(m).startswith("docs/")
+        ]
+        derived_targets: list[str] = []
+        if ev_paths:
+            exts = sorted({Path(ep).suffix for ep in ev_paths if Path(ep).suffix})
+            all_tests = all(_is_test_or_non_code_file(ep) for ep in ev_paths)
+            for ext in exts:
+                derived_targets.append(f"tests/**/*{ext}" if all_tests else f"**/*{ext}")
         entry: dict[str, Any] = {
             "id": trap_id,
             "source_doc": rel_doc,
@@ -452,7 +489,7 @@ def _parse_traps_from_pattern(md_path: Path, docs_dir: Path) -> tuple[list[dict[
             "safe_alternative": safe_alt,
             "evidence": evidence,
             "severity": "warn",
-            "target_paths": [],
+            "target_paths": derived_targets,
             "ignore_paths": [],
             "scan_removed": False,
         }
@@ -662,6 +699,58 @@ def _parse_tech_debt(docs_dir: Path) -> dict[str, list[dict[str, str]]]:
     return by_file
 
 
+def _extract_use_case_meta(md_file: Path, docs_dir: Path) -> tuple[str, dict[str, Any]] | None:
+    routing = _parse_mapper_routing(md_file)
+    if not routing:
+        return None
+    doc_id = routing.get("id", "")
+    if not isinstance(doc_id, str) or not doc_id.startswith("uc:"):
+        return None
+    text = MAPPER_ROUTING_RE.sub("", md_file.read_text(encoding="utf-8"))
+    rules_lines: list[str] = []
+    in_rules = False
+    in_scenarios = False
+    headers: list[str] = []
+    scenarios = 0
+    unverified = 0
+    for raw in text.splitlines():
+        s = raw.strip()
+        if re.match(r"^##\s+Business\s+Rules\b", s, re.IGNORECASE):
+            in_rules = True
+            in_scenarios = False
+            continue
+        if re.match(r"^##\s+Scenarios\b", s, re.IGNORECASE):
+            in_scenarios = True
+            in_rules = False
+            headers = []
+            continue
+        if re.match(r"^##\s+", s):
+            in_rules = False
+            in_scenarios = False
+            continue
+        if in_rules and s and len(rules_lines) < 3:
+            cleaned = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", s).lstrip("-* ").strip()
+            if cleaned:
+                rules_lines.append(cleaned)
+        elif in_scenarios and s.startswith("|"):
+            cells = [c.strip() for c in s.strip("|").split("|")]
+            if all(re.fullmatch(r":?-{2,}:?", c.replace(" ", "")) for c in cells if c):
+                continue
+            if not headers:
+                headers = cells
+                continue
+            if any(cells):
+                scenarios += 1
+                if len(cells) > 5 and re.match(r"^(?:no automated spec|unverified)\b", cells[5].strip("` "), re.IGNORECASE):
+                    unverified += 1
+    return doc_id, {
+        "doc": _rel_posix(md_file, docs_dir),
+        "rules": "; ".join(rules_lines)[:240],
+        "scenarios": scenarios,
+        "unverified": unverified,
+    }
+
+
 def _collect_outputs_hashes(ops_dir: Path, repo_root: Path) -> dict[str, str]:
     outputs: dict[str, str] = {}
     for name in ("risk-index.json", "tripwires.json", "check.py"):
@@ -695,6 +784,23 @@ def cmd_compile(args: argparse.Namespace) -> int:
     nodes = graph.get("nodes", [])
     edges = graph.get("edges", [])
     documents = graph.get("documents", [])
+
+    # Index Level -1 business flows (scenario:* nodes -> realized_by/enforced_by -> Level 0 nodes)
+    flow_titles: dict[str, str] = {}
+    for node in nodes:
+        nid = node.get("id", "")
+        if node.get("layer") == "business" or nid.startswith(("scenario:", "uc:")):
+            flow_titles[nid] = node.get("title") or nid
+
+    doc_to_flows: dict[str, set[str]] = {}
+    for edge in edges:
+        src_node = edge.get("source", "")
+        tgt_node = edge.get("target", "")
+        rel = edge.get("relation", "")
+        if src_node in flow_titles and rel in {"realized_by", "enforced_by", "governed_by"}:
+            tgt_doc = tgt_node.split("#", 1)[0]
+            doc_to_flows.setdefault(tgt_doc, set()).add(src_node)
+            doc_to_flows.setdefault(tgt_node, set()).add(src_node)
 
     # Index nodes by doc prefix (before '#')
     doc_to_nodes: dict[str, list[str]] = {}
@@ -888,7 +994,13 @@ def cmd_compile(args: argparse.Namespace) -> int:
         sorted_verified = sorted(verified_by)
         sorted_async = sorted(async_peers)
         sorted_contra = sorted(contradictions)
-        if primary_node and (sorted_verified or sorted_async or sorted_contra):
+        file_flows: set[str] = set()
+        for did in doc_ids:
+            file_flows.update(doc_to_flows.get(did, set()))
+        for cn in candidate_nodes:
+            file_flows.update(doc_to_flows.get(cn, set()))
+        sorted_flows = sorted(file_flows)
+        if primary_node and (sorted_verified or sorted_async or sorted_contra or sorted_flows):
             node_obj = risk_nodes.setdefault(primary_node, {})
             if sorted_verified:
                 node_obj["verified_by"] = sorted(set(node_obj.get("verified_by", [])) | set(sorted_verified))
@@ -896,6 +1008,8 @@ def cmd_compile(args: argparse.Namespace) -> int:
                 node_obj["async_peers"] = sorted(set(node_obj.get("async_peers", [])) | set(sorted_async))
             if sorted_contra:
                 node_obj["contradictions"] = sorted(set(node_obj.get("contradictions", [])) | set(sorted_contra))
+            if sorted_flows:
+                node_obj["flows"] = sorted(set(node_obj.get("flows", [])) | set(sorted_flows))
 
         risk_entry: dict[str, Any] = {
             "node_id": primary_node,
@@ -953,7 +1067,7 @@ def cmd_compile(args: argparse.Namespace) -> int:
 
     ops_dir.mkdir(parents=True, exist_ok=True)
     (ops_dir / "impossibles").mkdir(parents=True, exist_ok=True)
-    risk_payload = {
+    risk_payload: dict[str, Any] = {
         "version": 2,
         "nodes": risk_nodes,
         "files": risk_files,
@@ -963,6 +1077,17 @@ def cmd_compile(args: argparse.Namespace) -> int:
             "omitted_standard": total_code_files - len(risk_files),
         },
     }
+    if flow_titles:
+        risk_payload["flows"] = flow_titles
+    use_cases_meta: dict[str, dict[str, Any]] = {}
+    uc_dir = docs_dir / "use-cases"
+    if uc_dir.is_dir():
+        for uc_md in sorted(uc_dir.rglob("*.md")):
+            parsed_uc = _extract_use_case_meta(uc_md, docs_dir)
+            if parsed_uc:
+                use_cases_meta[parsed_uc[0]] = parsed_uc[1]
+    if use_cases_meta:
+        risk_payload["use_cases"] = use_cases_meta
     risk_index_path.write_text(
         json.dumps(risk_payload, separators=(",", ":")) + "\n",
         encoding="utf-8",
@@ -1049,7 +1174,9 @@ def cmd_compile(args: argparse.Namespace) -> int:
             manifests.setdefault(k, v)
 
     source_hashes: dict[str, str] = {}
-    for src_path in sorted(risk_files):
+    for src_path in sorted(source_entries):
+        if _is_test_or_non_code_file(src_path):
+            continue
         candidate = source_dir / src_path
         if candidate.is_file():
             source_hashes[_rel_posix(candidate, source_dir)] = _sha256_file(candidate)
@@ -1074,6 +1201,11 @@ def cmd_compile(args: argparse.Namespace) -> int:
         f"Compiled ops artifacts: {len(risk_files)} risk entries, "
         f"{len(traps)} tripwires -> {ops_dir}"
     )
+    if traps and not any(t.get("pattern_regex") for t in traps):
+        print(
+            f"NOTE: 0/{len(traps)} tripwires define pattern_regex (advisory only)",
+            file=sys.stderr,
+        )
     open_imp = _count_open_impossibles(ops_dir)
     if open_imp:
         print(f"NOTE: {open_imp} open impossible(s) in {ops_dir / 'impossibles'}", file=sys.stderr)
@@ -1562,23 +1694,44 @@ def cmd_inspect(args: argparse.Namespace) -> int:
     risk_data = json.loads((ops_dir / "risk-index.json").read_text(encoding="utf-8"))
     risk_files = risk_data.get("files", {})
     risk_nodes = risk_data.get("nodes", {})
+    flows_map = risk_data.get("flows", {})
+    use_cases = risk_data.get("use_cases", {})
     traps = json.loads((ops_dir / "tripwires.json").read_text(encoding="utf-8")).get("tripwires", [])
     q = _norm_rel(args.query)
+    ql = q.lower()
+    flow_hits = [
+        (fid, ftitle)
+        for fid, ftitle in sorted(flows_map.items())
+        if ql in fid.lower() or ql in ftitle.lower()
+    ]
+    if flow_hits:
+        print("Matching Level -1 flows (docs/flows.md):")
+        for fid, ftitle in flow_hits[: args.limit]:
+            print(f"  {fid}: {ftitle}")
+            uc = use_cases.get(fid) if isinstance(use_cases, dict) else None
+            if isinstance(uc, dict):
+                print(f"    rules: {uc.get('rules', '')} ({uc.get('scenarios', 0)} scenarios, {uc.get('unverified', 0)} unverified) [docs/{uc.get('doc', '')}]")
     hits = [
         (p, info)
         for p, info in sorted(risk_files.items())
-        if q.lower() in _norm_rel(p).lower() or _match_glob(p, q)
+        if ql in _norm_rel(p).lower() or _match_glob(p, q)
     ]
     if not hits:
-        print(f"No mapped files matching {args.query!r} (check docs/.digest.md).")
+        if not flow_hits:
+            print(f"No mapped files matching {args.query!r} (check docs/.digest.md).")
         return 0
     for p, info in hits[: args.limit]:
         print(f"{p} | gate={info.get('gate')} tier={info.get('tier')} fan_in={info.get('fan_in')}")
         node_info = risk_nodes.get(info.get("node_id", ""), {}) if isinstance(risk_nodes, dict) else {}
-        for key in ("verified_by", "async_peers", "contradictions"):
+        flow_vals = info.get("flows") if info.get("flows") is not None else node_info.get("flows", [])
+        for key in ("verified_by", "async_peers", "contradictions", "flows"):
             vals = info.get(key) if info.get(key) is not None else node_info.get(key, [])
             if vals:
                 print(f"  {key}: {vals}")
+        for fid in (flow_vals if isinstance(flow_vals, list) else []):
+            uc = use_cases.get(fid) if isinstance(use_cases, dict) else None
+            if isinstance(uc, dict):
+                print(f"  uc: {fid} ({uc.get('scenarios', 0)} scenarios, {uc.get('unverified', 0)} unverified) — {uc.get('rules', '')} [docs/{uc.get('doc', '')}]")
         for key in ("debt", "playbooks", "ownership"):
             if info.get(key):
                 print(f"  {key}: {info[key]}")
@@ -1621,8 +1774,11 @@ def cmd_diff(args: argparse.Namespace) -> int:
             continue
         node_info = risk_nodes.get(info.get("node_id", ""), {}) if isinstance(risk_nodes, dict) else {}
         vby = info.get("verified_by") if info.get("verified_by") is not None else node_info.get("verified_by", [])
-        if info.get("gate") != GATE_STANDARD or info.get("tier") == "high" or info.get("debt"):
+        fls = info.get("flows") if info.get("flows") is not None else node_info.get("flows", [])
+        if info.get("gate") != GATE_STANDARD or info.get("tier") == "high" or info.get("debt") or fls:
             print(f"RISK [{info.get('gate')}/{info.get('tier')}] {p} (fan_in={info.get('fan_in')}, verified_by={len(vby)})")
+            if fls:
+                print(f"  flows: {fls}")
             if info.get("debt"):
                 print(f"  debt: {info['debt']}")
     return cmd_tripwire(args)

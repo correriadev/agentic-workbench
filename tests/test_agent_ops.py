@@ -192,7 +192,7 @@ class AgentOpsTests(unittest.TestCase):
         self.assertEqual(len(trip["tripwires"]), 1)
         self.assertEqual(trip["tripwires"][0]["trap"], "Direct SQL")
         self.assertEqual(trip["tripwires"][0]["severity"], "warn")
-        self.assertEqual(trip["tripwires"][0]["target_paths"], [])
+        self.assertEqual(trip["tripwires"][0]["target_paths"], ["**/*.py"])
         self.assertFalse(trip["tripwires"][0]["scan_removed"])
         trip["tripwires"][0]["pattern_regex"] = r"raw_sql\("
         trip["tripwires"][0]["severity"] = "block"
@@ -832,6 +832,96 @@ class AgentOpsTests(unittest.TestCase):
         self.assertIn("IMPOSSIBLE_REPORT slug=live-tunnel-check", res.stdout)
         self.assertTrue((self.root / ".workbench" / "impossibles" / "live-tunnel-check.md").is_file())
         self.assertFalse((agents_ops / "impossibles" / "live-tunnel-check.md").exists())
+
+    def test_level_minus_one_flows_compiled_into_risk_index_and_inspect(self):
+        graph_path = self.docs / ".graph.json"
+        graph = json.loads(graph_path.read_text(encoding="utf-8"))
+        graph["nodes"].append({"id": "scenario:place-order", "path": "flows.md", "layer": "business", "title": "Place Order"})
+        graph["edges"].append({"source": "scenario:place-order", "target": "billing:core#rules", "relation": "realized_by"})
+        graph_path.write_text(json.dumps(graph), encoding="utf-8")
+
+        res = self._run_cli("compile", "--docs", str(self.docs), "--source", str(self.src), "--out", str(self.ops))
+        self.assertEqual(res.returncode, 0, res.stderr)
+        risk = json.loads((self.ops / "risk-index.json").read_text(encoding="utf-8"))
+        self.assertIn("scenario:place-order", risk["flows"])
+        node_id = risk["files"]["src/billing.py"]["node_id"]
+        self.assertIn("scenario:place-order", risk["nodes"][node_id]["flows"])
+
+        insp = self._run_cli("inspect", "Place Order", "--ops", str(self.ops))
+        self.assertEqual(insp.returncode, 0, insp.stderr)
+        self.assertIn("scenario:place-order: Place Order", insp.stdout)
+
+    def test_anchor_double_hyphen_parity_and_sparse_drift_coverage(self):
+        # _github_anchor matches GitHub / coverage_check double-hyphen on " & "
+        (self.patterns / "testing-patterns.md").write_text(
+            "# Testing Patterns\n\n## Test Suites, Boundaries & Runners\n- Run `pytest`.\n",
+            encoding="utf-8",
+        )
+        res = self._run_cli("compile", "--docs", str(self.docs), "--source", str(self.src), "--out", str(self.ops))
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self._write_valid_routers()
+        (self.ops / "playbooks" / "fix-bug.md").write_text(
+            "# Fix Bug\n\n- MUST DO: Check runner [ev: docs/patterns/testing-patterns.md#test-suites-boundaries--runners]\n",
+            encoding="utf-8",
+        )
+        val_res = self._run_cli("validate", "--root", str(self.root), "--docs", str(self.docs), "--ops", str(self.ops))
+        self.assertEqual(val_res.returncode, 0, val_res.stderr)
+
+        # Sparse risk-index omits standard mapped file, but manifest.json still hashes it for drift
+        (self.src / "helper.py").write_text("def help_me(): return 1\n", encoding="utf-8")
+        (self.docs / "helper.md").write_text(
+            "# Helper\n\n```mapper-routing\n"
+            '{"id":"helper:core","aliases":[],"sources":[{"role":"observer","path":"src/helper.py","locator":"help_me"}],"related":[]}\n'
+            "```\n\nUses [src/helper.py](src/helper.py#L1).\n",
+            encoding="utf-8",
+        )
+        self._run_cli("compile", "--docs", str(self.docs), "--source", str(self.src), "--out", str(self.ops))
+        risk = json.loads((self.ops / "risk-index.json").read_text(encoding="utf-8"))
+        self.assertNotIn("src/helper.py", risk["files"])
+        (self.src / "helper.py").write_text("def help_me(): return 2\n", encoding="utf-8")
+        drift_res = self._run_cli("drift", "--root", str(self.root), "--ops", str(self.ops))
+        self.assertEqual(drift_res.returncode, 1)
+        self.assertIn("MAP_DRIFT", drift_res.stdout)
+
+    def test_use_cases_compiled_into_risk_index_and_inspect(self):
+        uc_dir = self.docs / "use-cases"
+        uc_dir.mkdir(parents=True, exist_ok=True)
+        (uc_dir / "place-order.md").write_text(
+            "# Place Order\n\n```mapper-routing\n"
+            '{"id":"uc:place-order","aliases":[],"sources":[],"related":[{"target":"billing:core","when":"Level 0"}]}\n'
+            "```\n\n## Goal & Actors\nCustomer places an order.\n\n"
+            "## Business Rules\nRejects negative totals and duplicate order IDs.\n\n"
+            "## Scenarios & Test Matrix\n"
+            "| Scenario | Case ID | Preconditions & Test Data | Stimulus | Expected Outcome | Automated Test | Evidence / Status |\n"
+            "| --- | --- | --- | --- | --- | --- | --- |\n"
+            "| Valid | `ORD-1` | `total=10` | Submit | Created | [billing](../billing.md) | `ok` |\n"
+            "| Negative | `ORD-2` | `total=-1` | Submit | Rejected | No automated spec | `source` |\n",
+            encoding="utf-8",
+        )
+        graph_path = self.docs / ".graph.json"
+        graph = json.loads(graph_path.read_text(encoding="utf-8"))
+        graph["nodes"].append({"id": "uc:place-order", "path": "use-cases/place-order.md", "layer": "business", "title": "Place Order"})
+        graph["edges"].append({"source": "uc:place-order", "target": "billing:core#rules", "relation": "realized_by"})
+        graph_path.write_text(json.dumps(graph), encoding="utf-8")
+
+        res = self._run_cli("compile", "--docs", str(self.docs), "--source", str(self.src), "--out", str(self.ops), "--emit-check")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        risk = json.loads((self.ops / "risk-index.json").read_text(encoding="utf-8"))
+        self.assertIn("uc:place-order", risk["use_cases"])
+        self.assertEqual(risk["use_cases"]["uc:place-order"]["scenarios"], 2)
+        self.assertEqual(risk["use_cases"]["uc:place-order"]["unverified"], 1)
+
+        insp = self._run_cli("inspect", "billing.py", "--ops", str(self.ops))
+        self.assertEqual(insp.returncode, 0, insp.stderr)
+        self.assertIn("uc: uc:place-order (2 scenarios, 1 unverified)", insp.stdout)
+        self.assertIn("Rejects negative totals and duplicate order IDs.", insp.stdout)
+
+        standalone = subprocess.run(
+            [sys.executable, str(self.ops / "check.py"), "inspect", "billing.py", "--ops", str(self.ops)],
+            capture_output=True, text=True, check=False,
+        )
+        self.assertEqual(standalone.returncode, 0, standalone.stderr)
+        self.assertIn("uc: uc:place-order (2 scenarios, 1 unverified)", standalone.stdout)
 
 
 if __name__ == "__main__":

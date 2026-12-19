@@ -43,6 +43,7 @@ Operational risk & trap data lives in `docs/.ops/risk-index.json` and `docs/.ops
 | Refactor shared | `docs/patterns/code-patterns.md` | — |
 | Debug async | `docs/architecture/communication.md` | — |
 | Release/config | `docs/configuration/environments.md` | — |
+| Trace user flow | `docs/flows.md`, `docs/use-cases/` *(if emitted)* | — |
 | Open / Unmatched | `docs/.digest.md`, `docs/.graph.json` | — (explore freely) |
 ```
 
